@@ -1,0 +1,10 @@
+import pathlib,subprocess,json,datetime,sys
+repo=pathlib.Path(__file__).resolve().parents[3];root=pathlib.Path(sys.argv[1]).resolve();out=root/'regression/test-output';out.mkdir(parents=True,exist_ok=True)
+steps=[('backend-build','BUILD',['corepack.cmd','pnpm','build'],'EmuKey/backend'),('backend-types','TYPECHECK',['corepack.cmd','pnpm','typecheck'],'EmuKey/backend'),('backend-lint','LINT',['corepack.cmd','pnpm','lint'],'EmuKey/backend'),('frontend-build','BUILD',['corepack.cmd','pnpm','build'],'EmuKey/frontend'),('frontend-types','TYPECHECK',['corepack.cmd','pnpm','typecheck'],'EmuKey/frontend'),('frontend-lint','LINT',['corepack.cmd','pnpm','lint'],'EmuKey/frontend'),('domain','UNIT',['node','--test','tests/emukey/research/domain.test.mjs'],'.'),('protocol','INTEGRATION',['node','../../tests/emukey/research/protocol-v2.mjs'],'EmuKey/backend'),('faults','INTEGRATION',['node','../../tests/emukey/research/faults-v2.mjs'],'EmuKey/backend'),('deadline','UNIT',['node','../../tests/emukey/research/deadline-boundary.mjs',str(root/'regression/deadline')],'EmuKey/backend'),('stateful','INTEGRATION',['node','../../tests/emukey/research/stateful-final.mjs',str(root/'regression/stateful')],'EmuKey/backend'),('detection','INTEGRATION',['node','../../tests/emukey/research/detection-review5.mjs',str(root/'regression/detection-tests.json')],'EmuKey/backend'),('analyzer','UNIT',['python','tests/emukey/research/analysis-final.test.py'],'.')]
+results=[]
+for name,kind,cmd,cwd in steps:
+ started=datetime.datetime.now(datetime.timezone.utc).isoformat()
+ with (out/(name+'.log')).open('x',encoding='utf-8') as f:r=subprocess.run(cmd,cwd=repo/cwd,stdout=f,stderr=subprocess.STDOUT)
+ results.append({'name':name,'kind':kind,'started':started,'exitCode':r.returncode,'status':'PASS' if r.returncode==0 else 'FAIL','log':'test-output/'+name+'.log'});print(name,results[-1]['status'],flush=True)
+ (root/'regression/test-results-progress.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
+(root/'regression/test-results.json').write_text(json.dumps(results,indent=2),encoding='utf-8')

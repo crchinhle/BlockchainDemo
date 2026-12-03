@@ -1,0 +1,32 @@
+{
+  "zip": "EmuKey_Review5_Closure_20261114.zip",
+  "sha256": "43f87562b51ce018bae12f2aa3a3a2d55eb4d899caef223d7543d9342046f4cf",
+  "files": 472,
+  "crc": true,
+  "allExtractedChecksums": true,
+  "offlineCsvReproduced": [
+    "normalized-e03-paper.csv",
+    "E02_CENSORING_AUDIT.csv",
+    "E02_PROBE_RESOLUTION.csv",
+    "E02_RAW_REANALYSIS.csv",
+    "E02_TOKEN_LIFETIME.csv",
+    "normalized-rpc-cache.csv",
+    "detection-paths.csv",
+    "inventory.csv",
+    "observation-intervals.csv",
+    "per-cohort.csv",
+    "per-run.csv",
+    "precondition-results.csv",
+    "statistical-summary.csv",
+    "formal-milestones.csv",
+    "formal-probe-decisions.csv",
+    "old-detection-paths.csv",
+    "probe-observation-gaps.csv",
+    "timestamp-deadline-checks.csv"
+  ],
+  "offlineFiguresReproduced": [
+    "old-token-precondition.png"
+  ],
+  "acceptanceStatus": "COMPLETE",
+  "verifiedAt": "2026-11-14T09:54:20.866807+00:00"
+}

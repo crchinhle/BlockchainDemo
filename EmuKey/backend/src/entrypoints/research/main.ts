@@ -132,7 +132,7 @@ async function preflight(central = false) {
 @Controller('api/research')
 class ResearchController {
   @Post('benchmarks') async benchmarkCreate(@Req() req:Request,@Body() body:BenchmarkConfig){return httpBenchmark.create((await actor(req)).username,body);}
-  @Post('benchmarks/:id/fixtures') async benchmarkFixture(@Req() req:Request,@Param('id') id:string,@Body() body:{key:Address}){return httpBenchmark.prepare(id,(await actor(req)).username,body.key);}
+  @Post('benchmarks/:id/fixtures') async benchmarkFixture(@Req() req:Request,@Param('id') id:string,@Body() body:{key:Address;monitorKey?:Address}){return httpBenchmark.prepare(id,(await actor(req)).username,body.key,body.monitorKey);}
   @Post('benchmarks/:id/request') async benchmarkRequest(@Req() req:Request,@Param('id') id:string,@Body() body:{index:number;operation:string;nonce?:string;signature?:Hex;token?:string}){return httpBenchmark.request(id,(await actor(req)).username,body);}
   @Post('benchmarks/:id/revoke') async benchmarkRevoke(@Req() req:Request,@Param('id') id:string,@Body() body:{index:number}){return httpBenchmark.revoke(id,(await actor(req)).username,body.index);}
   @Post('benchmarks/:id/finish') async benchmarkFinish(@Req() req:Request,@Param('id') id:string){return httpBenchmark.finish(id,(await actor(req)).username);}

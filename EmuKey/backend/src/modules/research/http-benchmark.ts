@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { isAddress, type Address, type Hex } from 'viem';
 import { uuidToBytes16 } from '../../platform/crypto/license-crypto.js';
 import { db, json, runtimeCodeHash } from './infrastructure.js';
+import { licenseClock, assertLicenseSendTime } from './license-clock.js';
 import {
   ChainV2,
   VerifierV2,
@@ -14,12 +15,14 @@ import {
 } from './protocol-v2.js';
 
 type Strategy = ConstructorParameters<typeof VerifierV2>[1];
-type Fixture = { license: string; product: string; key: Address };
+type Fixture = { license: string; product: string; key: Address; monitorKey?: Address };
 export type BenchmarkConfig = {
   strategy: Strategy;
   cacheMs: number;
   tokenMs: number;
   licenses: number;
+  revokeMode?: 'direct' | 'delivered' | 'missed';
+  pollMs?: number;
 };
 type Session = {
   owner: string;
@@ -28,6 +31,8 @@ type Session = {
   fixtures: Fixture[];
   busy: boolean;
   active: boolean;
+  synchronization?: Promise<void>;
+  events: Record<string, unknown>[];
 };
 export class HttpBenchmark {
   private creating = false;
@@ -62,6 +67,8 @@ export class HttpBenchmark {
     return {...receipt,confirmedAt};
   }
   async create(owner: string, config: BenchmarkConfig) {
+    if (config.revokeMode && !['direct', 'delivered', 'missed'].includes(config.revokeMode)) throw new Error('INVALID_REVOKE_MODE');
+    if (config.revokeMode && config.revokeMode !== 'direct' && (config.strategy !== 'HYBRID' || config.pollMs !== 10000)) throw new Error('INVALID_SYNC_CONFIG');
     if (
       !config ||
       ![
@@ -105,7 +112,7 @@ export class HttpBenchmark {
         }).trim(),
         ...(central
           ? { network: 'postgres-local' }
-          : await this.chain.fingerprint()),
+          : {...await this.chain.fingerprint(), appCommit: execFileSync('git', ['rev-parse', 'HEAD'], {encoding:'utf8',windowsHide:true}).trim()}),
         serverPid: process.pid,
         node: process.version,
         deltaBoundMs: null,
@@ -128,6 +135,7 @@ export class HttpBenchmark {
         fixtures: [],
         busy: false,
         active: true,
+        events: [],
       });
       return { id, manifest };
     } finally {
@@ -140,12 +148,13 @@ export class HttpBenchmark {
       throw new Error('SESSION_UNAVAILABLE');
     return s;
   }
-  async prepare(id: string, owner: string, key: Address) {
+  async prepare(id: string, owner: string, key: Address, monitorKey?: Address) {
     const s = this.session(id, owner);
     if (!isAddress(key) || s.busy || s.fixtures.length >= s.config.licenses)
       throw new Error('INVALID_FIXTURE');
     s.busy = true;
-    const fixture = { license: randomUUID(), product: randomUUID(), key };
+    if (monitorKey && (!isAddress(monitorKey) || s.config.strategy !== 'HYBRID')) throw new Error('INVALID_MONITOR_KEY');
+    const fixture = { license: randomUUID(), product: randomUUID(), key, ...(monitorKey ? {monitorKey} : {}) };
     await db.query(
       'INSERT INTO research.http_benchmark_events(session_id,kind,data) VALUES($1,$2,$3)',
       [id, 'fixture_intent', json(fixture)],
@@ -186,12 +195,15 @@ export class HttpBenchmark {
           uuidToBytes16(fixture.product),
           issuer,
         ]);
+        const clock = licenseClock(Number((await this.chain.rpc.getBlock()).timestamp), Date.now(), 86400000);
+        await db.query('INSERT INTO research.http_benchmark_events(session_id,kind,data) VALUES($1,$2,$3)', [id, 'license-clock', json({license:fixture.license,...clock})]);
+        assertLicenseSendTime(clock.expirySeconds, Number((await this.chain.rpc.getBlock({blockTag:'latest'})).timestamp));
         await this.transact(id, issuer, 'issue', [
           uuidToBytes16(fixture.license),
           uuidToBytes16(fixture.product),
           holder,
-          BigInt(expiry),
-          1,
+          BigInt(clock.expirySeconds),
+          monitorKey ? 2 : 1,
           true,
         ]);
         await this.transact(id, holder, 'activate', [
@@ -200,6 +212,7 @@ export class HttpBenchmark {
           1n,
           '0x' + randomUUID().replaceAll('-', '').padEnd(64, '0'),
         ]);
+        if (monitorKey) await this.transact(id, holder, 'activate', [uuidToBytes16(fixture.license), deviceIdentity(fixture.license, monitorKey), 1n, '0x' + randomUUID().replaceAll('-', '').padEnd(64, '0')]);
       }
       s.fixtures.push(fixture);
       await db.query(
@@ -221,11 +234,59 @@ export class HttpBenchmark {
       signature?: Hex;
       token?: string;
       correlationId?: string;
+      cohort?: string;
     },
   ) {
-    const s = this.session(id, owner),
-      f = s.fixtures[body.index];
+    const s = this.session(id, owner);
+    if (body.operation === 'sync-start') {
+      if (!s.config.revokeMode || s.config.revokeMode === 'direct' || s.synchronization) throw new Error('INVALID_SYNC_START');
+      const licenses = s.fixtures.map(f => f.license), cursor = randomUUID();
+      s.verifier.observer = event => {s.events.push(event);};
+      await s.verifier.synchronize(licenses, cursor, false);
+      const originalInvalidate = s.verifier.invalidate.bind(s.verifier);
+      let path = 'event';
+      s.verifier.invalidate = async (license, snapshot) => {
+        const detectedAt = Date.now();
+        s.events.push({type:'invalidation-started',path,license,at:detectedAt,version:snapshot.version});
+        await originalInvalidate(license, snapshot);
+        s.events.push({type:'version-applied',path,license,detectedAt,appliedAt:Date.now(),monoMs:performance.now(),version:snapshot.version,revoked:snapshot.revoked});
+      };
+      // Each benchmark owns a dedicated ChainV2 monitor, so log instrumentation
+      // cannot affect the API's shared transaction client or another session.
+      const monitorChain = new ChainV2(); await monitorChain.init();
+      const monitor = new VerifierV2(monitorChain, 'HYBRID', s.verifier.domain, s.config.cacheMs, s.config.tokenMs);
+      monitor.invalidate = s.verifier.invalidate.bind(s.verifier);
+      const getLogs = monitorChain.rpc.getLogs.bind(monitorChain.rpc);
+      monitorChain.rpc.getLogs = (async (args: Parameters<typeof getLogs>[0]) => {
+        const logs = await getLogs(args);
+        for (const log of logs) s.events.push({type:'event-observed',at:Date.now(),monoMs:performance.now(),dropped:s.config.revokeMode==='missed',blockNumber:String(log.blockNumber),transactionHash:log.transactionHash,topics:log.topics,data:log.data});
+        return logs;
+      }) as typeof monitorChain.rpc.getLogs;
+      let nextPoll = performance.now() + s.config.pollMs!;
+      s.events.push({type:'sync-started',at:Date.now(),monoMs:performance.now()});
+      s.synchronization = (async () => {
+        while(s.active) {
+          path='event'; await monitor.synchronize(licenses,cursor,s.config.revokeMode==='missed');
+          if(performance.now() >= nextPoll) {
+            path='poll';
+            for(const fixture of s.fixtures) {
+              const startedAt=Date.now(), startMonoMs=performance.now();
+              const snapshot=await monitorChain.read(fixture.license,deviceIdentity(fixture.license,fixture.key));
+              s.events.push({type:'poll',license:fixture.license,startedAt,startMonoMs,completedAt:Date.now(),monoMs:performance.now(),version:snapshot.version,revoked:snapshot.revoked,snapshotObservedAt:snapshot.observedAt});
+              await monitor.invalidate(fixture.license,snapshot);
+            }
+            nextPoll += s.config.pollMs!;
+          }
+          await new Promise(r=>setTimeout(r,100));
+        }
+      })().catch((e: unknown)=>{s.events.push({type:'sync-error',at:Date.now(),reason:e instanceof Error?e.message:'UNKNOWN'});});
+      return {started:true};
+    }
+    if (body.operation === 'sync-events') return {events:s.events.splice(0),serverAt:Date.now(),serverMonoMs:performance.now()};
+    const original = s.fixtures[body.index];
+    const f = original && body.cohort === 'old-token' ? {...original,key:original.monitorKey!} : original;
     if (!f) throw new Error('FIXTURE_NOT_FOUND');
+    if (!f.key) throw new Error('MONITOR_NOT_PREPARED');
     if (body.operation === 'challenge')
       return s.verifier.challenge(f.license, f.product, f.key);
     if (
@@ -313,10 +374,12 @@ export class HttpBenchmark {
           uuidToBytes16(f.license),
         ]);
       const referenceAt = receipt?.confirmedAt ?? Date.now();
+      if (!s.config.revokeMode || s.config.revokeMode === 'direct') {
       const snapshot = s.config.strategy.startsWith('CENTRALIZED')
         ? await centralSnapshot(f.license, deviceIdentity(f.license, f.key))
         : await this.chain.read(f.license, deviceIdentity(f.license, f.key));
       await s.verifier.invalidate(f.license, snapshot);
+      }
       const result = {
         submittedAt,
         referenceAt,
@@ -324,6 +387,7 @@ export class HttpBenchmark {
           ? 'database-commit-ack'
           : 'receipt-confirmation-1',
         receipt,
+        mode: s.config.revokeMode ?? 'direct',
       };
       await db.query(
         'INSERT INTO research.http_benchmark_events(session_id,kind,data) VALUES($1,$2,$3)',
@@ -337,6 +401,7 @@ export class HttpBenchmark {
   async finish(id: string, owner: string) {
     const s = this.session(id, owner);
     s.active = false;
+    await s.synchronization;
     this.sessions.delete(id);
     await db.query(
       "UPDATE research.http_benchmarks SET state='CLOSED' WHERE id=$1",

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "seeds": [4101,4102,4103,4104,4105],
+  "http": {"rates":[25,50,100],"durationMs":20000,"warmupMs":2000,"licenses":10,"distribution":"hot80","cacheMs":1000,"tokenMs":800,"concurrency":64,"timeoutMs":10000},
+  "issuance": {"rates":[25,50,100],"durationMs":5000,"warmupOperations":10,"concurrency":64,"repetitions":5,"confirmationBlocks":1},
+  "revocation": {"repetitions":5,"pollMs":[1000,10000],"dropEvents":[false,true],"cacheMs":12000,"tokenMs":12000,"offsetMs":[500,2000,4000,7000,10000],"observeMs":13000,"probeIntervalMs":100,"eventCheckMs":100},
+  "contention": {"initialDevices":[1,2,3],"maxDevices":3,"requests":10,"repetitions":5,"authorities":["CENTRALIZED","ONCHAIN"]},
+  "policy": "Freeze before smoke. Retain all failures and partial files; never resume a started unit automatically, skip completed units, new explicit retry ID links to original. Stop dependent measurement on startup failure. HTTP timeout per exchange; unknown server outcome retained. Issuance uses existing authority calls with transport 3s and receipt timeout 30s, drain then reconcile state; no silent rate reduction. No system-wide resource claim."
+}

@@ -1,0 +1,12 @@
+{
+  "zip": "EmuKey_Final_Validation_20261114.zip",
+  "sha256": "ef8e585ee65d037da6869beb280583a627d60ab5a54cd332e9db7c782f94bb28",
+  "files": 8347,
+  "crc": true,
+  "extractedChecksums": true,
+  "offlineTablesReproduced": true,
+  "status": "COMPLETE",
+  "acceptanceStatus": "PARTIAL",
+  "uiE2EExitCode": 1,
+  "verifiedAt": "2026-11-14T07:45:09.593021+00:00"
+}

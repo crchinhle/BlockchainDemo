@@ -1,0 +1,7 @@
+fc847f316e469398f3946d445f462e5e2045c512
+?? BaiBao_BockChain.docx
+?? "Danh_muc_23_bai_bao_Blockchain_Licensing (1).docx"
+?? ket-qua-chuong-3-20261111-162031/
+v22.21.0
+protocol-v2 exit code = 0
+faults-v2 exit code = 0

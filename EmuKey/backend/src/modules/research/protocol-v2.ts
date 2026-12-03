@@ -183,6 +183,10 @@ export class ChainV2 extends ResearchChain {
 
 export class VerifierV2 {
   readonly keys = generateKeyPair('ES256');
+  observer?: (event: Record<string, unknown>) => void;
+  private observed(event: Record<string, unknown>) {
+    this.observer?.({ at: Date.now(), monoMs: performance.now(), correlationId: decisionMetrics.getStore()?.trace?.correlationId ?? null, ...event });
+  }
   constructor(
     readonly chain: ChainV2,
     readonly strategy:
@@ -275,10 +279,12 @@ export class VerifierV2 {
       }
     }
     const epoch = (await redis.get(key + ':epoch')) ?? '0';
+    this.observed({type:'request-read-started',license,device,path:'request'});
     const s =
       this.strategy === 'CENTRALIZED_CACHE'
         ? await centralSnapshot(license, device)
         : await this.chain.read(license, device, this.confirmations);
+    this.observed({type:'request-state-observed',license,device,path:'request',version:s.version,revoked:s.revoked,blockNumber:s.blockNumber,snapshotObservedAt:s.observedAt});
     const ttl = s.observedAt + this.cacheMs - Date.now();
     if (ttl <= 0) throw new Error('SOURCE_STALE');
     if (this.cached) {
@@ -294,6 +300,7 @@ export class VerifierV2 {
         String(s.version),
       );
       if (saved !== 1) throw new Error('CACHE_EPOCH_CHANGED');
+      this.observed({type:'request-version-applied',license,device,path:'request',version:s.version,revoked:s.revoked});
     }
     return s;
   }
@@ -364,7 +371,7 @@ export class VerifierV2 {
     }
   }
   allowed(s: SnapshotV2, product: string) {
-    trace({ stage: 'license-policy', snapshotObservedAtMs: s.observedAt });
+    trace({ stage: 'license-policy', snapshotObservedAtMs: s.observedAt, snapshotVersion:s.version, snapshotRevoked:s.revoked, snapshotActive:s.active, licenseExpiryMs:s.expiresAt, chainTimestampMs:s.chainTimestamp });
     if (s.product.toLowerCase() !== uuidToBytes16(product).toLowerCase())
       throw new Error('PRODUCT_MISMATCH');
     if (
@@ -393,7 +400,7 @@ export class VerifierV2 {
         s.observedAt + this.cacheMs,
         s.expiresAt,
       );
-    trace({ stage: 'token-issue', snapshotObservedAtMs: s.observedAt, issuanceAnchorAtMs: now, tokenIssuedAtMs: null, tokenDeadlineMs: deadline });
+    trace({ stage: 'token-issue', snapshotObservedAtMs: s.observedAt, snapshotVersion:s.version, snapshotGeneration:s.generation, licenseExpiryMs:s.expiresAt, chainTimestampMs:s.chainTimestamp, issuanceAnchorAtMs: now, tokenIssuedAtMs: null, tokenDeadlineMs: deadline });
     if (deadline <= now) throw new Error('SOURCE_STALE');
     const token = await new SignJWT({
       license,
@@ -470,6 +477,7 @@ export class VerifierV2 {
     const known = Number(
       (await redis.get(this.key(license) + ':version')) ?? 0,
     );
+    trace({tokenVersion:p.version,knownVersion:known,snapshotVersion:s.version,snapshotRevoked:s.revoked});
     if (
       p.version !== s.version ||
       p.generation !== s.generation ||

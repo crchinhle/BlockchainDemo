@@ -1,0 +1,40 @@
+{
+  "zip": "D:\\TLHT\\NCKH\\DemoBlockChain\\emukey-research-lab\\BlockchainDemo_Evidence_20261112-092156.zip",
+  "sha256": "f0a72707e12a7346f99f524359f7b6c598fbfa4f4ac3389e116b63b1c4fbe1b3",
+  "verifiedFiles": 258,
+  "extractedAnalysisIdentical": true,
+  "summary": {
+    "groups": {
+      "http": {
+        "expected": 60,
+        "actual": 60,
+        "completed": 60,
+        "failed_or_incomplete": 0
+      },
+      "issuance": {
+        "expected": 30,
+        "actual": 30,
+        "completed": 30,
+        "failed_or_incomplete": 0
+      },
+      "revocation": {
+        "expected": 25,
+        "actual": 25,
+        "completed": 25,
+        "failed_or_incomplete": 0
+      },
+      "contention": {
+        "expected": 30,
+        "actual": 30,
+        "completed": 30,
+        "failed_or_incomplete": 0
+      }
+    },
+    "excluded_timing_runs": 1,
+    "retained_http_runs_total": 61,
+    "functional_cases": 43,
+    "validation_checks": 255,
+    "validation_failures": []
+  },
+  "status": "COMPLETE_WITH_LIMITATIONS"
+}

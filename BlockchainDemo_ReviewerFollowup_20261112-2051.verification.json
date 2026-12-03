@@ -1,0 +1,26 @@
+{
+  "zip": "D:\\TLHT\\NCKH\\DemoBlockChain\\emukey-research-lab\\BlockchainDemo_ReviewerFollowup_20261112-2051.zip",
+  "sha256": "20148d4b3c8276960c5b5c9cfaec4d2867dc56ae885c4844f7223b33e77409fc",
+  "checkedFiles": 489,
+  "crc": "PASS",
+  "extractedChecksums": "PASS",
+  "offlineReanalysisIdentical": true,
+  "summary": {
+    "valid": {
+      "http": 20,
+      "revocation": 25,
+      "keys": 4
+    },
+    "expected": {
+      "http": 20,
+      "revocation": 25,
+      "keys": 4
+    },
+    "invalid_attempts": 1,
+    "excluded_telemetry_v1_attempts": 24,
+    "checks": 123,
+    "failed_checks": []
+  },
+  "status": "COMPLETE_WITH_LIMITATIONS",
+  "extractedDirectory": "C:\\Users\\thong\\AppData\\Local\\Temp\\reviewer-followup-verify-6d_3o2l9"
+}

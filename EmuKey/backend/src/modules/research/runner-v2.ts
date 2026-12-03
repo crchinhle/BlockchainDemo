@@ -21,6 +21,7 @@ import {
 } from './protocol-v2.js';
 import { summarize, type Config, type Sample } from './domain.js';
 import { freezeArtifact } from './runner.js';
+import { licenseClock, assertLicenseSendTime } from './license-clock.js';
 
 export async function runExperimentV2(id: string, chain: ChainV2) {
   const claim = await db.query<{ config: Config }>(
@@ -203,6 +204,9 @@ export async function runExperimentV2(id: string, chain: ChainV2) {
             [uuidToBytes16(product), issuer],
             license,
           );
+          const clock = licenseClock(Number((await chain.rpc.getBlock()).timestamp), Date.now(), c.timeoutMs + 600000);
+          await event(id, rep, 'license-clock', { licenseId: license, ...clock });
+          assertLicenseSendTime(clock.expirySeconds, Number((await chain.rpc.getBlock({ blockTag: 'latest' })).timestamp));
           await tx(
             issuer,
             'issue',
@@ -210,7 +214,7 @@ export async function runExperimentV2(id: string, chain: ChainV2) {
               uuidToBytes16(license),
               uuidToBytes16(product),
               owner,
-              BigInt(expiry / 1000),
+              BigInt(clock.expirySeconds),
               c.maxDevices,
               true,
             ],
