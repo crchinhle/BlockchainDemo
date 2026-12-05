@@ -1,0 +1,707 @@
+% Biên dịch: xelatex main.tex (chạy 2 lần). Trên Overleaf có thể chọn XeLaTeX hoặc pdfLaTeX.
+\documentclass{IEEEtran}
+\usepackage{iftex}
+\ifXeTeX
+  \usepackage{mathptmx}
+  \usepackage[no-math]{fontspec}
+  \setmainfont{TeX Gyre Termes}
+  \usepackage{lettrine}
+  \renewcommand{\IEEEPARstart}[2]{\lettrine[lines=2,findent=1pt,nindent=0pt]{#1}{\MakeUppercase{#2}}}
+\else
+  \usepackage[utf8]{vietnam}
+\fi
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp,nicefrac}
+\usepackage{booktabs,multirow,tabularx,array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing,fit}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\renewcommand{\abstractname}{Tóm tắt}
+\renewcommand{\IEEEkeywordsname}{Từ khóa}
+\renewcommand{\tablename}{Bảng}
+\renewcommand{\figurename}{Hình}
+\renewcommand{\refname}{Tài liệu tham khảo}
+\newcommand{\Ceff}{C_{\mathrm{eff}}}
+\newcommand{\tcheck}{t_{\mathrm{check}}}
+\newcommand{\tdec}{t_{\mathrm{dec}}}
+\newcommand{\Dinv}{\Delta_{\mathrm{inv}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+\title{Thiết kế và đánh giá thực nghiệm mô hình quản lý, phân phối giấy phép sử dụng phần mềm dựa trên Blockchain và Smart Contract}
+\author{Thòng Chính Lễ\textsuperscript{*}, Triệu Quốc An, Nguyễn Vũ Lâm\\
+{\footnotesize Khoa Công nghệ Thông tin}\\
+{\footnotesize Trường Đại học Công nghiệp Thành phố Hồ Chí Minh (IUH)}\\
+{\footnotesize Email: 22643131.le@student.iuh.edu.vn, 21048321.an@student.iuh.edu.vn,}\\
+{\footnotesize nguyenvulam@iuh.edu.vn}\\
+{\footnotesize \textsuperscript{*}Tác giả liên hệ: Thòng Chính Lễ (22643131.le@student.iuh.edu.vn)}}
+
+\maketitle
+
+\begin{abstract}
+Với giấy phép phần mềm dùng trên nhiều thiết bị, hệ thống phải giữ số thiết bị trong hạn mức và ngừng chấp nhận quyền sau khi giấy phép bị thu hồi. Bài báo thiết kế và đánh giá EmuKey, hệ thống dùng hợp đồng thông minh làm nguồn quyền chung để phân phối và quản lý giấy phép; dịch vụ xác minh đọc trực tiếp từ chuỗi hoặc dùng bản chụp quyền trong bộ đệm. Trên một nút Hardhat cục bộ, khi mười yêu cầu tranh hai chỗ trống, hợp đồng luôn cấp đúng hai chỗ, còn biến thể kiểm tra rồi mới ghi vượt hạn mức ở mọi lần thử. Với token 0,8 giây, kéo dài bản chụp từ một lên năm giây tăng số thao tác hợp lệ được cho phép mỗi giây (goodput) thêm 8,0--14,7 thao tác/s (trung vị) ở cả hai nguồn quyền, do ít token hết hạn trước khi kiểm tra, đổi lại bản chụp có thể đã cũ gần năm giây. Bộ đệm năm giây thường hơn đọc trực tiếp khi thời gian phản hồi trung bình dưới khoảng một giây. Trong 48 lần thu hồi, token cũ còn hạn có thể được chấp nhận sau xác nhận cho tới khi dịch vụ áp dụng phiên bản mới, mất trung vị 0,45--0,82 giây nếu nhận sự kiện và 3,4--5,3 giây nếu sự kiện bị bỏ. Do đó, cần đo riêng mốc xác nhận trên chuỗi và mốc áp dụng tại dịch vụ.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Blockchain, giấy phép phần mềm, hợp đồng thông minh, thu hồi quyền, xác minh quyền truy cập.
+\end{IEEEkeywords}
+
+\section{Giới thiệu}
+\label{sec:intro}
+
+\subsection{Bối cảnh và động cơ}
+\IEEEPARstart{N}{hiều} phần mềm thương mại cho phép một giấy phép dùng trên vài thiết bị của cùng một chủ sở hữu. Hệ thống quản lý giấy phép khi đó phải bảo đảm rằng nếu hai thiết bị cùng xin chỗ kích hoạt cuối cùng thì chỉ một thiết bị được nhận, và phải cho biết sau khi nhà phát hành thu hồi giấy phép thì bao lâu các thiết bị mới mất quyền.
+
+Trong mô hình tập trung, máy chủ của nhà phát hành giữ cơ sở dữ liệu giấy phép. Mô hình này nhanh và đơn giản, nhưng mọi bên khác (người mua, đại lý, người nhận chuyển nhượng, dịch vụ của đối tác) phải tin rằng máy chủ ghi nhận đúng và không sửa lịch sử. Một cách thay thế là dùng hợp đồng thông minh làm \emph{nguồn quyền}, tức nơi lưu trạng thái quyền gốc. Khi đó quy tắc hạn mức nằm trong mã công khai, và mỗi thay đổi quyền là một giao dịch có chữ ký, có thứ tự, mà bên nào đọc được lịch sử của chuỗi cũng kiểm tra lại được \cite{litchfield2018resolv,chiu2021actanyware,madine2023nft}.
+
+Trong thiết kế xét ở bài này, phần mềm trên thiết bị không đọc chuỗi cho mỗi lần sử dụng mà gửi yêu cầu tới một \emph{dịch vụ xác minh}. Dịch vụ này kiểm tra thiết bị giữ đúng khóa riêng, đọc trạng thái giấy phép rồi cấp một \emph{token} có thời hạn ngắn. Để giảm số lần đọc chuỗi, dịch vụ có thể giữ \emph{bản chụp quyền} (snapshot) trong bộ đệm một thời gian; bài gọi cách làm này là phương án \emph{Hybrid}. Khi đó, thời điểm giao dịch thu hồi được \emph{xác nhận trên chuỗi} và thời điểm dịch vụ \emph{ngừng cho phép} token cũ là hai mốc khác nhau. Bài báo gọi khoảng thời gian sau xác nhận mà dịch vụ còn có thể cho phép yêu cầu dùng quyền cũ là \emph{cửa sổ quyền cũ}, và đo nó qua lúc dịch vụ áp dụng phiên bản mới và lúc một thiết bị dò thấy bị từ chối. Đây là đại lượng người dùng hệ thống quan tâm, nhưng ít được báo cáo trong các công trình về giấy phép dựa trên blockchain mà nhóm đối chiếu.
+
+Về hiệu năng, độ trễ và số phản hồi mỗi giây chưa đủ để đánh giá, vì phản hồi từ chối do token hết hạn cũng được đếm là phản hồi. Bài báo dùng \emph{goodput}, tức số thao tác hợp lệ được cho phép mỗi giây, làm chỉ số chính, và báo cáo riêng số yêu cầu bị từ chối, bị bỏ trước khi gửi và độ cũ của dữ liệu quyền khi ra quyết định.
+
+\subsection{Câu hỏi nghiên cứu}
+\textbf{RQ1 (tính đúng của phân phối và quản lý).} Trạng thái giấy phép và tập thiết bị có tuân thủ chính sách khi cấp, kích hoạt, gửi lặp, chuyển chủ, gia hạn, thu hồi và khi có tranh chỗ không?
+
+\textbf{RQ2 (hiệu năng và đánh đổi).} Kéo dài thời hạn bản chụp thay đổi goodput như thế nào, do cơ chế nào và phải trả giá bằng độ cũ dữ liệu quyền ra sao? Kết quả so với đọc trực tiếp từ hợp đồng và với nguồn quyền PostgreSQL thế nào?
+
+\textbf{RQ3 (hiệu lực thu hồi).} Sau khi thu hồi được xác nhận trong lúc dịch vụ chịu tải, dịch vụ còn chấp nhận token cũ đến khi nào và vì sao?
+
+\subsection{Đóng góp và phạm vi}
+Trong bài, \emph{phân phối giấy phép} là đưa quyền sử dụng từ nhà phát hành tới người dùng và thiết bị, gồm cấp giấy phép, kích hoạt thiết bị trong hạn mức và chuyển chủ; \emph{quản lý giấy phép} gồm giữ hạn mức, gia hạn và thu hồi. Bài không xét việc phân phối tệp cài đặt, hai máy dùng chung khóa hay phần mềm máy khách bị sửa; mỗi khóa đăng ký đại diện cho một thiết bị.
+
+Các cơ chế riêng lẻ (hợp đồng giấy phép, bộ đệm có thời hạn, token ký) đã có trong các công trình trước; đóng góp của bài nằm ở cách ghép chúng và ở bằng chứng đo:
+\begin{enumerate}
+\item Một thiết kế giấy phép đa thiết bị, trong đó kiểm tra chỗ trống và ghi thiết bị nằm trong cùng một giao dịch, token ràng buộc phiên bản quyền, kèm một cận có điều kiện cho cửa sổ quyền cũ (Mục~\ref{sec:model}).
+\item Một quy trình đánh giá có đối chứng: biến thể cố ý bỏ tính nguyên tử, nguồn quyền PostgreSQL với cùng các mức bộ đệm, độ trễ gọi thủ tục từ xa (RPC) tới nút chuỗi và khối tạo theo chu kỳ (Mục~\ref{sec:design}).
+\item Một phân tích cơ chế cho đánh đổi hiệu năng: phân rã các lần từ chối theo thời gian từ lúc ký tới lúc kiểm tra và thời gian sống còn lại của token, cho thấy bản chụp ngắn cắt ngắn hạn token; lợi ích của bản chụp dài xuất hiện ở cả hai nguồn quyền, còn dấu của hiệu so với đọc trực tiếp đi cùng thời gian phản hồi (Mục~\ref{sec:rq2}).
+\item Số liệu về cửa sổ quyền cũ khi token còn hạn, đo cả ở phía dịch vụ và phía thiết bị, kèm phát hiện rằng đường sự kiện có thể bị chặn bởi lượt đọc định kỳ chạy tuần tự (Mục~\ref{sec:rq3}).
+\end{enumerate}
+Mọi phép đo chạy trên một nút Hardhat cục bộ; độ trễ RPC và thời gian tạo khối được mô phỏng, còn đồng thuận nhiều nút chưa được đo.
+
+\section{Nghiên cứu liên quan}
+\label{sec:related}
+
+\subsection{Giấy phép phần mềm dựa trên blockchain}
+ReSOLV xác minh giấy phép ngang hàng dựa trên kỹ thuật của tiền mã hóa \cite{litchfield2018resolv}; ActAnyware phân tích các đặc tính tin cậy và kiểm toán mà một cơ chế xác minh giấy phép cần có \cite{chiu2021actanyware}. Magnanini và cộng sự dùng hợp đồng thông minh giữa nhà cung cấp phần mềm và nhà cung cấp dịch vụ \cite{magnanini2019efficient}; Stepanova và Erins đề xuất một mô hình cấp phép trên blockchain \cite{stepanova2019model}. CLicense xây dựng trình quản lý giấy phép có công bố mã nguồn \cite{liubinskyi2022clicense}. De Alwis và cộng sự xét giấy phép thuê bao và chuyển nhượng trên Ethereum \cite{dealwis2023subscription}; Madine và cộng sự biểu diễn giấy phép bằng token không thể thay thế (NFT) kèm tiền bản quyền \cite{madine2023nft}; Shamalka và cộng sự xét cả quá trình phân phối và cài đặt \cite{shamalka2024piracy}. Các hướng gần khác gồm mua bán dịch vụ phần mềm theo mức sử dụng \cite{chen2023saasc} và tuân thủ giấy phép mã nguồn mở \cite{iacovou2025fosschain}. Không dùng blockchain, Yuan và cộng sự dùng mật mã để giới hạn số giấy phép con theo thiết bị \cite{yuan2022sublicensing}, gần nhất với hạn mức thiết bị trong bài này.
+
+\subsection{Kiểm soát truy cập, bộ đệm và thu hồi}
+Blockchain được dùng để ghi nhận quyền và truy vết vi phạm với nội dung số \cite{ma2018drmchain,garba2021drm,ferro2023digital,maesa2025privacy} và để kiểm soát truy cập bằng token hoặc hợp đồng \cite{ouaddah2016fairaccess,zhang2019smart,hu2023naccesses}. DGAC-IoT gần nhất với kiến trúc Hybrid của bài, với cổng (gateway) ra quyết định ngoài chuỗi, lưu quyết định trong bộ đệm và loại mục khi thấy giao dịch thu hồi. Công trình này đo độ trễ và thông lượng theo tải và tỷ lệ trúng bộ đệm, có so với kiểm soát truy cập tập trung \cite{ullah2026dgac}, nhưng nhóm không thấy số đo thời gian từ khi thu hồi được ghi tới khi cổng bắt đầu từ chối. Lease của Gray và Cheriton gắn mỗi bản sao trong bộ đệm với một thời hạn \cite{gray1989leases}; thời hạn bản chụp trong bài là một dạng lease như vậy. JSON Web Token (JWT) ghi hạn dùng trong token đã ký \cite{rfc7519}, OAuth định nghĩa yêu cầu thu hồi token \cite{rfc7009}, và đo lường hệ sinh thái chứng chỉ web cho thấy thu hồi chỉ có hiệu lực khi bên kiểm tra thực sự cập nhật trạng thái \cite{liu2015revocation}. Về phương pháp, BLOCKBENCH đo thông lượng và độ trễ của blockchain riêng \cite{dinh2017blockbench}, YCSB định nghĩa các tải có phân bố lệch \cite{cooper2010ycsb}.
+
+\begin{table}[!t]
+\caption{Trọng tâm của các công trình được đối chiếu và của bài này}
+\label{tab:related}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}L{1.55cm}L{2.05cm}Y@{}}
+\toprule
+Công trình & Đối tượng & Cơ chế hoặc nội dung chính \\
+\midrule
+ReSOLV \cite{litchfield2018resolv} & Xác minh giấy phép & Xác minh ngang hàng dựa trên kỹ thuật tiền mã hóa \\
+ActAnyware \cite{chiu2021actanyware} & Xác minh giấy phép & Đặc tính tin cậy, kiểm toán của xác minh trên blockchain \\
+Magnanini \cite{magnanini2019efficient} & Giấy phép giữa các tổ chức & Hợp đồng thông minh giữa nhà cung cấp phần mềm và dịch vụ \\
+CLicense \cite{liubinskyi2022clicense} & Trình quản lý giấy phép & Kiến trúc chống sao chép, có mã nguồn \\
+De Alwis \cite{dealwis2023subscription} & Giấy phép thuê bao & Ethereum, kích hoạt và chuyển nhượng \\
+Madine \cite{madine2023nft} & Giấy phép, tiền bản quyền & NFT cho phần mềm thương mại và mã nguồn mở \\
+Yuan \cite{yuan2022sublicensing} & Giấy phép con & Mật mã giới hạn số giấy phép con theo thiết bị \\
+DGAC-IoT \cite{ullah2026dgac} & Truy cập IoT & Quyết định tại cổng, bộ đệm, loại mục khi thấy thu hồi; đo độ trễ, thông lượng theo tải \\
+\midrule
+Bài này & Giấy phép đa thiết bị & Hạn mức nguyên tử trong hợp đồng; token ràng buộc phiên bản; đo goodput, độ cũ dữ liệu quyền và cửa sổ quyền cũ sau thu hồi dưới tải \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Khoảng trống}
+Bảng~\ref{tab:related} cho thấy các công trình về giấy phép chủ yếu mô tả cách biểu diễn và ghi nhận quyền trên chuỗi, còn các công trình kiểm soát truy cập có bộ đệm đo thông lượng và độ trễ. Trong các công trình đã đối chiếu, nhóm không thấy phép đo nào trả lời trực tiếp ba câu hỏi: (i) bao lâu sau khi thu hồi được xác nhận thì dịch vụ ngừng chấp nhận token cũ, và vì lý do gì; (ii) lợi ích hiệu năng của bộ đệm đến từ cơ chế nào và phải trả bằng độ cũ dữ liệu quyền bao nhiêu; (iii) cùng một chính sách bộ đệm cho kết quả khác gì khi nguồn quyền là hợp đồng hay PostgreSQL.
+
+\section{Khi nào nên dùng blockchain cho giấy phép đa thiết bị}
+\label{sec:why}
+Với giấy phép đa thiết bị, blockchain ảnh hưởng tới \emph{bên phải được tin} hơn là tới tốc độ xác minh, và chỉ ở một trong hai lớp của hệ thống. Lớp thứ nhất là \emph{ghi nhận quyền}: hạn mức thiết bị và lịch sử cấp, kích hoạt, chuyển chủ, thu hồi. Trong phương án tập trung, nhà vận hành cơ sở dữ liệu có thể đơn phương sửa bộ đếm thiết bị hoặc xóa lịch sử. Với hợp đồng thông minh, các thay đổi này được thực thi bởi mã công khai, được ký bởi đúng chủ thể và có thứ tự, nên bất kỳ bên nào đọc được một nút đầy đủ của chuỗi đều tự kiểm tra lại được. Lớp thứ hai là \emph{quyết định truy cập}: dịch vụ xác minh ký token và ra quyết định ngoài chuỗi, nên vẫn phải được tin như trong phương án tập trung (Mục~\ref{sec:model}). Blockchain có giá trị khi nhiều bên không tin nhau cùng cần một nguồn ghi nhận quyền chung: nhà phát hành, đại lý, người mua lại giấy phép \cite{dealwis2023subscription}, hoặc dịch vụ xác minh của nhiều đối tác. Khi chỉ có một nhà phát hành tự vận hành mọi dịch vụ và được người dùng tin, phương án tập trung là đủ.
+
+Trong các thí nghiệm của bài, nhóm tự vận hành nút Hardhat duy nhất. Lợi ích ở lớp thứ nhất chỉ là lợi ích kỳ vọng khi nhiều bên cùng vận hành hoặc cùng đọc chuỗi, và bài không đo nó. Blockchain cũng không làm thu hồi có hiệu lực tức thời, không ngăn phần mềm máy khách bị sửa hay khóa thiết bị bị sao chép, và dữ liệu công khai có thể không phù hợp khi cần giữ riêng tư \cite{maesa2025privacy}. Bài báo tập trung vào khoảng giữa chuỗi và dịch vụ; chi phí đo được của hai phương án được đối chiếu ở Mục~\ref{sec:costbenefit}.
+
+\section{Mô hình hệ thống}
+\label{sec:model}
+
+\subsection{Các bên và giả định}
+\emph{Nhà phát hành} đăng ký sản phẩm, cấp, gia hạn và thu hồi giấy phép. \emph{Chủ giấy phép} kích hoạt thiết bị và chuyển chủ khi được phép. \emph{Thiết bị} giữ một khóa riêng; định danh thiết bị được suy từ khóa công khai. \emph{Dịch vụ xác minh} kiểm tra bằng chứng giữ khóa, đọc trạng thái quyền, cấp token và ra quyết định tại điểm truy cập được bảo vệ. Nút đọc chuỗi, dịch vụ ký token và đồng hồ máy chủ thuộc miền tin cậy của thực nghiệm. Các ca thử có xét yêu cầu sai chủ thể, gửi lặp, tranh chỗ và sự kiện bị bỏ; phần mềm máy khách bị sửa để bỏ bước xác minh nằm ngoài phạm vi.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[font=\scriptsize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=8mm, inner sep=2pt, text width=#1},
+  box/.default=2.0cm, arr/.style={-{Stealth[length=1.6mm]}, semithick}, darr/.style={-{Stealth[length=1.6mm]}, dashed, semithick}]
+\node[box] (iss) at (0,2.1) {Nhà phát hành,\\chủ giấy phép};
+\node[box=2.2cm] (chain) at (4.6,2.1) {Hợp đồng trên Hardhat\\(nguồn quyền)};
+\node[box=1.7cm] (dev) at (-0.15,0.35) {Thiết bị\\(khóa riêng)};
+\node[box=1.9cm] (svc) at (2.75,0.35) {Dịch vụ xác minh\\(token, quyết định)};
+\node[box=1.9cm] (sync) at (5.45,0.35) {Bộ đồng bộ\\(sự kiện, đọc định kỳ)};
+\node[box=1.9cm] (redis) at (2.75,-1.45) {Redis: bản chụp,\\phiên bản đã biết};
+\node[box=1.9cm] (pg) at (5.45,-1.45) {PostgreSQL: mốc đồng bộ};
+\draw[arr] (iss) -- node[above]{giao dịch ghi} (chain);
+\draw[arr] (dev) -- node[above]{HTTP} (svc);
+\draw[arr] (svc.north) -- node[left,pos=0.45]{đọc} (chain.south west);
+\draw[arr] (chain.south east) -- node[right,pos=0.45]{nhật ký, đọc} (sync.north);
+\draw[arr] (svc) -- node[left]{bản chụp} (redis);
+\draw[darr] (sync.south west) -- node[right,pos=0.35]{phiên bản mới} (redis.north east);
+\draw[arr] (sync) -- (pg);
+\end{tikzpicture}
+\caption{Kiến trúc EmuKey. Nét đứt là đường cập nhật phiên bản đã biết. Ở phương án tập trung, dịch vụ đọc bảng PostgreSQL có khóa hàng thay cho hợp đồng.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Nguồn dữ liệu}
+Hình~\ref{fig:arch} cho thấy các thành phần. Hợp đồng lưu trạng thái quyền và phát sự kiện \texttt{Changed} khi thay đổi. Dịch vụ xác minh có ba phương án đọc. \emph{Đọc trực tiếp} (ký hiệu TT) đọc giấy phép và tư cách thành viên của thiết bị tại khối đủ xác nhận cho mỗi lần cấp token và mỗi lần xác minh. \emph{Hybrid} dùng lại bản chụp trong Redis trong thời hạn cho phép; bộ đồng bộ nhận sự kiện và đọc định kỳ để cập nhật phiên bản đã biết. \emph{Tập trung} dùng PostgreSQL làm nguồn quyền, có hoặc không có bộ đệm, với cùng giao thức token. PostgreSQL còn lưu mốc đồng bộ (số và băm khối) của bộ đồng bộ.
+
+\subsection{Vòng đời giấy phép và bất biến}
+Mỗi giấy phép có chủ sở hữu, hạn dùng $t_L$, hạn mức $m$, cờ cho phép chuyển chủ và trạng thái thu hồi. Gọi $v$ là \emph{phiên bản quyền}, tăng sau mỗi lần ghi có tác dụng; $g$ là \emph{thế hệ đăng ký}, tăng khi chuyển chủ hoặc thu hồi; $A_g$ là tập định danh thiết bị hiện hành ở thế hệ $g$. Số chỗ đã dùng là $|A_g|$. Vì tư cách thành viên được lưu theo thế hệ, tăng $g$ làm toàn bộ thiết bị cũ mất hiệu lực mà không cần duyệt từng thiết bị. Bảng~\ref{tab:symbols} tóm tắt mọi ký hiệu dùng trong bài; Bảng~\ref{tab:invariants} liệt kê năm thuộc tính B1--B5 được kiểm tra ở RQ1.
+
+\begin{table}[!t]
+\caption{Bảng ký hiệu}
+\label{tab:symbols}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l Y@{}}
+\toprule
+Ký hiệu & Ý nghĩa \\
+\midrule
+$m$, $A_g$ & Hạn mức thiết bị; tập thiết bị hiện hành ở thế hệ $g$ \\
+$v$, $g$ & Phiên bản quyền; thế hệ đăng ký \\
+$t_L$ & Hạn dùng của giấy phép \\
+$t_s$ & Lúc dịch vụ bắt đầu đọc nguồn để tạo bản chụp \\
+$C$, $F$, $\Ceff$ & Thời hạn lưu bản chụp; tuổi tối đa cho phép; $\Ceff=\min(C,F)$ \\
+$T$, $t_0$ & Thời hạn tối đa của token; mốc tính hạn khi ký \\
+$a$, $\ell$ & Tuổi bản chụp khi ký; thời gian sống còn lại của token, công thức (\ref{eq:life}) \\
+$D$ & Hạn chót ký trong token, công thức (\ref{eq:deadline}) \\
+$\tcheck$, $\tdec$ & Lúc kiểm tra hạn token; lúc ghi quyết định \\
+$t_{\mathrm{sub}}$, $t_c$ & Lúc gửi giao dịch thu hồi; lúc máy khách nhận biên nhận của nó (1 xác nhận) \\
+$\Delta$ & Độ trễ để nguồn đọc của dịch vụ phản ánh thay đổi \\
+$\Dinv$ & Độ trễ từ $t_c$ tới khi dịch vụ áp dụng phiên bản mới \\
+$P$, $\varphi$ & Chu kỳ đọc định kỳ; pha của $t_c$ trong chu kỳ \\
+$\epsilon$, $B$ & Cận sai lệch đồng hồ; cận của $\tdec-\tcheck$ \\
+$W_{\mathrm{check}}$, $W_{\mathrm{dec}}$ & Cửa sổ quyền cũ: thời gian sau $t_c$ còn có yêu cầu dùng quyền cũ qua bước kiểm tra; còn có quyết định cho phép được ghi \\
+$\lambda$, $\lambda_{\text{gửi}}$, $N$ & Tải mục tiêu; tốc độ thao tác thực gửi (thao tác/s); số thao tác đồng thời tối đa \\
+$\bar R$, $p$, $L$ & Thời gian phản hồi trung bình; tỷ lệ từ chối trên số đã gửi; số thao tác đang xử lý trung bình \\
+$G$ & Goodput: thao tác được cho phép mỗi giây \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[!t]
+\caption{Thuộc tính B1--B5 và cách đối chiếu}
+\label{tab:invariants}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l L{3.1cm} Y@{}}
+\toprule
+ & Điều kiện & Phép đối chiếu \\
+\midrule
+B1 & $0\le|A_g|\le m$ & Bộ đếm và tập thành viên sau thao tác; biên nhận tranh chỗ \\
+B2 & Một khóa chiếm tối đa một chỗ & Kích hoạt lặp, phát lại yêu cầu \\
+B3 & Chỉ đúng chủ thể mới đổi được quyền & Chủ sở hữu; từ chối kích hoạt sai quyền \\
+B4 & Hết hạn hoặc thu hồi ngăn cấp thêm chỗ & Kích hoạt sau hết hạn, thu hồi; gia hạn \\
+B5 & $v$ không giảm; ghi có tác dụng tăng $v$ & Đọc lại $v$, $g$, bộ đếm, thành viên sau giao dịch có tác dụng, lặp hoặc bị từ chối \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Ghi nhận thay đổi quyền}
+Khi cấp giấy phép, hợp đồng kiểm tra nhà phát hành, hạn dùng và hạn mức. Khi kích hoạt, hợp đồng kiểm tra chủ sở hữu, thế hệ, trạng thái và chỗ trống, rồi ghi thiết bị \emph{trong cùng một giao dịch}. Mỗi yêu cầu kích hoạt có mã ràng buộc với người gửi, giấy phép, thế hệ và nội dung thao tác; gửi lại đúng yêu cầu đã xử lý chỉ trả về kết quả lịch sử và không khôi phục thành viên đã bị hủy. Gia hạn giữ các đăng ký hiện hành. Chuyển chủ hoặc thu hồi tăng $g$ và đưa số thiết bị hiện hành về 0.
+
+Trên mọi chuỗi tương thích máy ảo Ethereum (EVM), các giao dịch trong một khối được thực thi tuần tự \cite{wood2014ethereum}, nhưng tính đúng của B1 đến từ việc phép kiểm tra chỗ trống và phép ghi nằm trong cùng một giao dịch. Nếu dịch vụ đọc bộ đếm từ chuỗi rồi mới gửi giao dịch không kiểm tra lại (kiểm tra rồi hành động), hai yêu cầu đồng thời có thể cùng thấy còn chỗ. Phương án tập trung đạt cùng bảo đảm bằng giao dịch PostgreSQL khóa hàng giấy phép (\texttt{SELECT \ldots{} FOR UPDATE}) trước khi cập nhật bộ đếm và tập thành viên.
+
+\subsection{Bản chụp, token và thời điểm kiểm tra}
+Một thao tác của thiết bị gồm bốn trao đổi HTTP: lấy thử thách, ký thử thách và xin token, lấy thử thách mới, ký và gửi yêu cầu xác minh kèm token. Thử thách dùng một lần, hết hạn sau 10\,s. Khi cấp token, dịch vụ tạo hoặc dùng lại một bản chụp được đọc từ $t_s$. Đọc lại cùng bản chụp giữ nguyên $t_s$, nên tuổi bản chụp không bị đặt lại khi trúng bộ đệm. Token là JWT ký ES256 \cite{rfc7519}, mang phiên bản $v$, thế hệ $g$, chủ sở hữu và hạn chót
+\begin{equation}
+D=\min\bigl(t_0+T,\; t_s+\Ceff,\; t_L\bigr).
+\label{eq:deadline}
+\end{equation}
+Hạn $D$ tính bằng mili giây; trường \texttt{exp} chuẩn của JWT chỉ ghi tới giây nên được làm tròn lên. Sau khi xác minh chữ ký, dịch vụ so $D$ với thời điểm kiểm tra $\tcheck$ và từ chối nếu $\tcheck\ge D$. Với TT, sau bước so $D$, dịch vụ đọc lại nguồn và từ chối nếu $v$, $g$ hoặc chủ sở hữu trong token khác nguồn. Với Hybrid, dịch vụ dùng bản chụp trong token và từ chối nếu phiên bản đã biết lớn hơn $v$ của token (lý do \texttt{TOKEN\_INVALIDATED}).
+
+Gọi $a=t_0-t_s$ là tuổi bản chụp khi ký. Từ (\ref{eq:deadline}), thời gian sống còn lại của token khi ký là
+\begin{equation}
+\ell=D-t_0=\min\bigl(T,\;\Ceff-a,\;t_L-t_0\bigr).
+\label{eq:life}
+\end{equation}
+Khi $\Ceff$ nhỏ, bản chụp được dùng lại gần cuối hạn cho ra token có $\ell$ rất ngắn. Nếu thời gian từ lúc ký tới bước kiểm tra không nhỏ hơn $\ell$, yêu cầu hợp lệ vẫn bị từ chối vì token hết hạn.
+
+\subsection{Cửa sổ quyền cũ}
+Gọi $t_c$ là lúc xác nhận thu hồi. Giả sử nguồn đọc của dịch vụ phản ánh thay đổi trong vòng $\Delta$ và sai lệch đồng hồ bị chặn bởi $\epsilon$. Một bản chụp đọc trước $t_c+\Delta$ có thể còn trạng thái cũ, nhưng mọi token tạo từ nó có $D\le t_s+\Ceff<t_c+\Delta+\Ceff$. Với Hybrid, giả sử phiên bản đã biết chỉ tăng, và mọi phép so phiên bản diễn ra sau khi đường vô hiệu hóa (sự kiện, đọc định kỳ hoặc đọc lại trên đường yêu cầu) áp dụng phiên bản mới tại $t_c+\Dinv$ đều thấy phiên bản đó; khi đó token mang phiên bản cũ bị từ chối ở phép so phiên bản, vốn diễn ra ngay sau phép so $D$. Do đó cửa sổ quyền cũ tính tới bước kiểm tra có cận thiết kế
+\begin{equation}
+W_{\mathrm{check}}\le\min\bigl(\Delta+\Ceff,\;\Dinv\bigr)+\epsilon .
+\label{eq:window}
+\end{equation}
+Với TT, dịch vụ đọc lại nguồn ngay sau phép so $D$, nên cửa sổ chỉ còn cỡ $\Delta+\epsilon$. Khi nhận được sự kiện, $\Dinv$ gồm thời gian lấy nhật ký và áp dụng phiên bản. Khi sự kiện bị bỏ, $\Dinv\approx P-\varphi$ cộng thời gian của lượt đọc. Yêu cầu đã qua cả hai phép so trước mốc áp dụng vẫn có thể được ghi quyết định sau mốc đó; muốn mở rộng tới lúc ghi quyết định, cần thêm cận $\tdec-\tcheck\le B$, khi đó $W_{\mathrm{dec}}\le W_{\mathrm{check}}+B$. Thiết bị chỉ dùng được quyền sau khi nhận phản hồi cho phép, tức sau $\tdec$ cộng thời gian truyền về, nên $W_{\mathrm{dec}}$ mới sát hành vi của phần mềm được bảo vệ. Cận (\ref{eq:window}) là cận có điều kiện vì nó dựa trực tiếp vào điều kiện $D\le t_s+\Ceff$ trong (\ref{eq:deadline}), và các phép đo dưới đây kiểm tra hành vi của nó nhưng không xác lập cận vận hành cho $\Delta$, $\epsilon$ hay $B$.
+
+\begin{figure*}[!t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\small, x=1.15cm, y=0.8cm]
+% lane labels
+\node[anchor=east] at (-0.2,2.0) {Token cũ};
+\node[anchor=east] at (-0.2,1.0) {Đường sự kiện (SK)};
+\node[anchor=east] at (-0.2,0.0) {Đọc định kỳ (ĐK)};
+% token lane
+\fill[gray!20] (1.0,1.75) rectangle (12.8,2.25); \draw (1.0,1.75) rectangle (12.8,2.25);
+\fill[orange!55] (4.3,1.75) rectangle (5.9,2.25);
+\fill[orange!25] (5.9,1.75) rectangle (8.6,2.25);
+\node at (2.6,2.0) {còn hạn, trước $t_c$};
+\node at (10.7,2.0) {bị từ chối (phiên bản cũ)};
+\draw[decorate,decoration={brace,amplitude=4pt}] (4.3,2.35)--(5.9,2.35) node[midway,above=4pt]{$W$ khi nhận SK};
+\draw[decorate,decoration={brace,amplitude=4pt}] (4.3,3.3)--(8.6,3.3) node[midway,above=4pt]{$W$ khi bỏ SK};
+% event lane
+\fill (4.3,1.0) circle (2pt);
+\draw[densely dashed,-{Stealth[length=2mm]}] (4.3,1.0)--(5.85,1.0) node[midway,below,font=\footnotesize]{chờ lượt ĐK xong};
+\draw[thick] (5.9,0.8)--(5.9,1.2);
+\node[right] at (5.95,1.0) {áp dụng phiên bản mới};
+% poll lane
+\fill[blue!15] (2.4,-0.25) rectangle (5.6,0.25); \draw[blue!60!black] (2.4,-0.25) rectangle (5.6,0.25);
+\fill[blue!15] (8.3,-0.25) rectangle (11.0,0.25); \draw[blue!60!black] (8.3,-0.25) rectangle (11.0,0.25);
+\node[blue!50!black,font=\footnotesize] at (3.3,0) {lượt đọc tuần tự};
+\node[blue!50!black,font=\footnotesize] at (9.85,0) {lượt đọc kế tiếp};
+\draw[thick,blue!60!black] (8.6,-0.3)--(8.6,0.3);
+\draw[blue!60!black,{Stealth[length=1.5mm]}-{Stealth[length=1.5mm]}] (2.4,-0.95)--(8.3,-0.95) node[midway,fill=white,inner sep=1pt]{$P$};
+\draw[blue!60!black,{Stealth[length=1.5mm]}-{Stealth[length=1.5mm]}] (2.4,-0.5)--(4.3,-0.5) node[midway,below]{$\varphi$};
+% axis
+\draw[-{Stealth[length=2mm]}, thick] (0,-1.6) -- (13.6,-1.6) node[right]{$t$};
+\foreach \x/\l in {0.4/t_s, 1.0/t_0, 3.6/t_{\mathrm{sub}}, 4.3/t_c, 12.8/D}{\draw (\x,-1.5)--(\x,-1.7) node[below]{$\l$};}
+\draw (5.9,-1.5)--(5.9,-1.7) node[below]{$t_c+\Delta_{\mathrm{inv}}^{\text{SK}}$};
+\draw (8.6,-1.5)--(8.6,-1.7) node[below]{$t_c+\Delta_{\mathrm{inv}}^{\text{ĐK}}$};
+\draw[gray,densely dotted] (4.3,-1.6)--(4.3,3.3);
+\node[below,align=center,font=\footnotesize] at (12.8,-2.15) {$D\le t_s+C_{\mathrm{eff}}$};
+\end{tikzpicture}}
+\caption{Các mốc quanh một lần thu hồi. Token cũ được ký tại $t_0$ từ bản chụp đọc tại $t_s$, còn hạn tới $D$. Sau xác nhận $t_c$, dịch vụ còn chấp nhận token cho tới khi áp dụng phiên bản mới, qua sự kiện (SK) hoặc lượt đọc định kỳ (ĐK) kế tiếp. Nếu bộ đồng bộ xử lý SK và ĐK tuần tự, SK đến giữa một lượt đọc phải chờ lượt đó xong. Nếu cả hai đường đều chậm, $D\le t_s+C_{\mathrm{eff}}$ chặn cửa sổ. $t_{\mathrm{sub}}$: lúc gửi giao dịch thu hồi.}
+\label{fig:timeline}
+\end{figure*}
+
+Hình~\ref{fig:timeline} minh họa các mốc. Hình này cũng minh họa lý do đường sự kiện có thể chậm. Nếu bộ đồng bộ xử lý sự kiện và lượt đọc định kỳ trong cùng một vòng lặp tuần tự, sự kiện đến trong lúc lượt đọc đang chạy phải chờ lượt đọc kết thúc. Mục~\ref{sec:results-revoke} cho thấy hiện tượng này xảy ra trong EmuKey.
+
+\section{Thiết kế thực nghiệm}
+\label{sec:design}
+
+\subsection{Môi trường}
+Các lượt đo chạy trên một máy Windows dùng Ryzen 5 5600H (12 luồng logic), RAM 32 GiB. Giao diện lập trình (API) của dịch vụ, bộ sinh tải và nút Hardhat 3.15.0 (chain ID 31337) chạy trên cùng máy; PostgreSQL 15 và Redis 8.2 chạy trong Docker; Node.js 22.21.0, Solidity 0.8.34. Bộ sinh tải là một tiến trình riêng, gửi theo lịch mở: thao tác thứ $i$ được lên lịch tại $i/\lambda$ giây bất kể các thao tác trước đã xong chưa. Khi đang có $N=64$ thao tác chưa xong, vị trí kế tiếp bị bỏ trước khi gửi và được đếm riêng. Mỗi trao đổi HTTP chờ tối đa 10\,s. Mốc thời gian giữa các tiến trình lấy từ đồng hồ hệ thống của cùng máy.
+
+Dữ liệu gồm ba đợt trên cùng máy, cùng mã hợp đồng, dịch vụ xác minh và giao thức token: đợt 1 vào tháng 11/2026, đợt 2 vào 03--04/12/2026 và đợt 3 vào 04--05/12/2026. Trước đợt 3, các ứng dụng không liên quan được dừng, và trước mỗi lượt bộ điều phối đo CPU toàn máy, chờ nếu máy bận; trong lần chạy được dùng của đợt 3, không lượt nào phải chạy khi máy còn bận (lần chạy đầu bị dừng, Mục~\ref{sec:threats}). Vì nền hiệu năng của các đợt khác nhau (Mục~\ref{sec:results-cross}), bài chỉ so sánh các cấu hình \emph{trong cùng một khối} của cùng một thí nghiệm.
+
+\subsection{Tải và tham số}
+\textit{Mười giấy phép, phân bố 80/20.} Mỗi lượt tạo 10 giấy phép mới; mỗi thao tác chọn với xác suất 80\% một trong hai giấy phép ``nóng'' và 20\% một trong tám giấy phép còn lại. Phân bố lệch phản ánh tình huống vài giấy phép (ví dụ giấy phép doanh nghiệp dùng chung) chiếm phần lớn lượt xác minh, và là dạng tải thường dùng khi đánh giá hệ thống phục vụ dữ liệu \cite{cooper2010ycsb}. Ở tải 50 thao tác/s, mỗi giấy phép nóng nhận khoảng 20 thao tác/s nên bản chụp được dùng lại nhiều lần; mỗi giấy phép lạnh nhận khoảng 1,25 thao tác/s. Số giấy phép nhỏ giữ chi phí chuẩn bị thấp, vì mỗi giấy phép cần giao dịch cấp và kích hoạt thật. Thí nghiệm ĐN kiểm tra lại kết luận chính với tải phân bố đều và với 100 giấy phép.
+
+\textit{Giới hạn 64 thao tác đồng thời.} Theo định luật Little, số thao tác đang xử lý trung bình là $L=\lambda_{\text{gửi}}\bar R$, với $\lambda_{\text{gửi}}$ là tốc độ thao tác thực sự được gửi \cite{little1961proof}. Nếu toàn bộ lịch được gửi ($\lambda_{\text{gửi}}=\lambda$), với $\bar R$ đo trong HN từ 0,77 đến 1,23\,s ở tải 50 cần khoảng 39--62 thao tác đồng thời, và với 1,21--1,35\,s ở tải 100 cần khoảng 121--135. Do đó tải 50 gần như chưa bão hòa, còn tải 100 bão hòa có chủ đích. Nói chung $\lambda_{\text{gửi}}\approx\min(\lambda,N/\bar R)$, và goodput xấp xỉ
+\begin{equation}
+G\approx\lambda_{\text{gửi}}(1-p)\approx\min\bigl(\lambda,\;N/\bar R\bigr)\,(1-p),
+\label{eq:little}
+\end{equation}
+với $p$ là tỷ lệ từ chối trên số đã gửi; xấp xỉ này bỏ qua lỗi và quá hạn chờ, vốn hiếm trong các lượt chuẩn. Thí nghiệm ĐN đo trực tiếp $N=32$, 64 và 128.
+
+\textit{Thời hạn token $T=0{,}8$\,s.} Giá trị này ngắn hơn thời gian một thao tác dưới tải, để làm lộ tác động của hạn token lên goodput. ĐN lặp lại phép so sánh với $T=3$\,s. TH1 dùng $T=0{,}8$\,s; TH2 và TH3 dùng 12\,s, KHỐI dùng 30\,s để token cũ còn hạn khi thu hồi.
+
+\begin{table}[!t]
+\caption{Các thí nghiệm. Chế độ: dịch vụ nhận hoặc bỏ sự kiện thu hồi}
+\label{tab:experiments}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabularx}{\columnwidth}{@{}l Y L{3.65cm}@{}}
+\toprule
+Tên & Mục đích & Thiết kế \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{RQ1: tính đúng của phân phối và quản lý}} \\
+CN & Đối chiếu mô hình tham chiếu & 27 ca giao thức, 7 ca lỗi, 6 hạt giống $\times$ 50 thao tác \\
+TC & Tranh chỗ có đối chứng lỗi & 5 biến thể $\times$ 30 lần \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{RQ2: hiệu năng và đánh đổi}} \\
+HN & Bản chụp 1\,s, 5\,s, đọc trực tiếp & 2 tải $\times$ 12 khối $\times$ (H1, H5, TT) \\
+ĐC & Đối chứng PostgreSQL & 2$\times$2: 2 tải $\times$ 8 khối; 2$\times$3: 2 tải $\times$ 6 khối \\
+ĐN & Phân bố, số giấy phép, $N$, $T$ & mỗi yếu tố 6 khối $\times$ (H1, H5, TT) $\times$ 2--3 mức \\
+RPC & Độ trễ RPC & tải 50; 3 mức $\times$ 6 khối $\times$ (TT, H5, PG5) \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{RQ3: hiệu lực thu hồi}} \\
+TH1 & Token gần hết hạn & 2 tải $\times$ 2 $\Ceff$ $\times$ 2 chế độ $\times$ 6 lần \\
+TH2 & Token còn hạn, pha cố định & 2 tải $\times$ 2 chế độ $\times$ 6 lần \\
+TH3 & Token còn hạn, pha ngẫu nhiên & 2 tải $\times$ 2 chế độ $\times$ 12 lần \\
+KHỐI & Khối tạo mỗi 2 hoặc 12\,s & 2 chu kỳ $\times$ 2 chế độ $\times$ 6 lần \\
+PH & Pha thu hồi có kiểm soát & 5 pha $\times$ 5 lần, bỏ sự kiện \\
+RB & Ranh giới hạn token & 36 trường hợp, đồng hồ điều khiển \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Các thí nghiệm}
+Bảng~\ref{tab:experiments} liệt kê các thí nghiệm theo câu hỏi nghiên cứu. Các thí nghiệm hiệu năng dùng sáu cấu hình nguồn quyền: \emph{TT} đọc trực tiếp hợp đồng cho mỗi lần cấp token và mỗi lần xác minh; \emph{H1} và \emph{H5} là Hybrid với $C=F=1$ hoặc 5\,s; \emph{PG} đọc bảng PostgreSQL mỗi lần; \emph{PG1} và \emph{PG5} là PostgreSQL có bộ đệm $C=F=1$ hoặc 5\,s.
+
+\textit{Tính đúng (RQ1).} CN đối chiếu trạng thái sau mỗi thao tác cấp, kích hoạt, gửi lặp, hủy kích hoạt, gia hạn, chuyển chủ và thu hồi với một mô hình tham chiếu độc lập. TC dùng giấy phép có hạn mức 3, đã dùng 1 chỗ, và mười yêu cầu kích hoạt với mười khóa khác nhau gửi gần như cùng lúc, trên một nút Hardhat riêng. Năm biến thể được lặp 30 lần: V1 hợp đồng đúng, tự tạo khối; V2 hợp đồng đúng, mười giao dịch được đào chung một khối; V3 hợp đồng đột biến bỏ dòng kiểm tra hạn mức, dịch vụ đọc bộ đếm bằng \texttt{eth\_call} rồi mới gửi giao dịch; V4 PostgreSQL khóa hàng bằng \texttt{SELECT \ldots{} FOR UPDATE}; V5 PostgreSQL đếm không khóa rồi chèn ở câu lệnh sau, có chờ 5\,ms giữa hai bước. V3 và V5 là đối chứng lỗi; bộ thử chỉ có giá trị nếu phát hiện được vượt hạn mức ở hai biến thể này. Hợp đồng cũng được phân tích tĩnh bằng Slither 0.11.6 \cite{feist2019slither}.
+
+\textit{Hiệu năng (RQ2).} Mỗi lượt làm nóng 15\,s rồi đo 120\,s. Đơn vị lặp là \emph{khối đo} (gọi tắt là khối khi không nhầm với khối của chuỗi): một lượt cho mỗi cấu hình được so, cùng lịch chọn giấy phép, chạy liên tiếp theo thứ tự thay đổi giữa các khối. Ở HN, sáu hoán vị của (H1, H5, TT) được dùng hai lần cho 12 khối mỗi mức tải. ĐC gồm hai đợt: đợt đầu là thiết kế 2$\times$2 (TT, H5, PG, PG5; 8 khối mỗi tải) kèm phép đo độ trễ và gas của sáu thao tác ghi, mỗi thao tác 30 lần khi không có tải nền; đợt sau là thiết kế 2$\times$3 thêm bộ đệm 1\,s (TT, H1, H5, PG, PG1, PG5; 6 khối mỗi tải). Thứ tự trong đợt sau theo thiết kế Williams: mỗi cấu hình đứng ở mỗi vị trí đúng một lần và đứng ngay sau mỗi cấu hình khác đúng một lần. ĐN thay một yếu tố của HN và so trong cùng khối với mức chuẩn: phân bố đều (tải 50); 100 giấy phép với 20 giấy phép nóng so với 10 giấy phép (tải 50); $N=32$, 64, 128 xen kẽ trong cùng khối (tải 100); $T=3$\,s so với 0,8\,s (tải 50 và 100). Mỗi phép so có 6 khối với H1, H5, TT. RPC dùng một bộ trung gian (proxy) chèn độ trễ cố định vào mỗi lời gọi JSON-RPC tới nút Hardhat (đo được P50 0, 31 và 107\,ms); PostgreSQL không đi qua bộ trung gian này; các mức chạy lần lượt, sau đó lặp ba khối ở mức 0 để đo độ trôi theo thời gian. Đại lượng chính là hiệu goodput giữa hai cấu hình trong cùng khối, với khoảng tin cậy (KTC) 95\% lấy bằng bootstrap 10.000 lần ở cấp khối \cite{efron1993bootstrap}.
+
+\textit{Thu hồi (RQ3).} Một giấy phép có hai thiết bị được theo dõi; chín giấy phép khác tạo tải nền 50 hoặc 100 thao tác/s. Thiết bị thứ nhất \emph{dùng lại token cũ} xin trước thu hồi; thiết bị thứ hai \emph{xin token mới} cho mỗi lần truy cập. Mỗi tổ hợp có hai chế độ: dịch vụ nhận hoặc bỏ sự kiện thu hồi; chu kỳ đọc định kỳ $P=10$\,s. Đường gửi giao dịch không xóa bộ đệm; chỉ bộ đồng bộ hoặc lần đọc lại trên đường yêu cầu mới cập nhật phiên bản. Hai nhóm thiết bị có bộ dò riêng, lịch 100\,ms, tối đa một yêu cầu đang xử lý mỗi nhóm. Mỗi lần thu hồi có hai loại mốc. \emph{Mốc phía dịch vụ} là lúc dịch vụ áp dụng phiên bản mới, lấy từ nhật ký của bộ đồng bộ và đường yêu cầu. \emph{Mốc phía thiết bị} là lúc phép dò đầu tiên bị từ chối hoàn tất, chỉ tính trên phép dò bắt đầu từ $t_c$; $t_c$ là lúc máy khách nhận biên nhận của giao dịch thu hồi. Bảng kết quả thu hồi dùng nhóm dùng lại token cũ; Hình~\ref{fig:phase} dùng cả hai nhóm. TH1 dùng $T=0{,}8$\,s. TH2 dùng $C=F=T=12$\,s với tiền điều kiện ấn định trước: token cũ còn ít nhất 2\,s tại $t_c$; thu hồi được gửi ở giây thứ 10. TH3 lặp TH2 với pha ngẫu nhiên trong chu kỳ đọc, 12 lần mỗi tổ hợp và bộ dò chạy ở tiến trình riêng; thêm một khối bốn lượt không chạy bộ dò để đối chiếu tải nền, không có mốc phía thiết bị nên không dùng trong bảng kết quả. KHỐI dùng Hybrid với $C=F=T=30$\,s, tải 50, khối được tạo mỗi 2 hoặc 12\,s thay vì tự tạo khi có giao dịch. PH đặt thu hồi ở năm độ lệch $\varphi$ so với đầu chu kỳ đọc khi sự kiện bị bỏ. RB dùng đồng hồ điều khiển để xét các thời điểm $D-1$, $D$ và $D+1$\,ms.
+
+\subsection{Chỉ số và kiểm tra dữ liệu}
+Goodput bằng số thao tác được phép chia thời gian từ đầu lịch đo tới khi các thao tác đã gửi hoàn tất. Từ chối, lỗi, quá hạn chờ và bỏ trước khi gửi có bộ đếm riêng. Độ cũ dữ liệu quyền được đo bằng \emph{tuổi bản chụp khi cho phép}, $\tdec-t_s$, báo cáo ở phân vị 95\% (P95). Với mỗi thao tác đã gửi, nhóm ghi thời gian từ lúc ký token xong tới bước kiểm tra, và thời gian sống còn lại $\ell$ tính từ cùng mốc đó; phép so hai đại lượng không phụ thuộc mốc chọn. Vì việc ký mất vài chục mili giây khi máy chịu tải, $\ell$ đo được của TT có trung vị 0,71--0,73\,s dù $D=t_0+T$. Một lượt được nhận khi đúng mã nguồn, cấu hình, lịch tải và dấu kiểm dữ liệu; lượt thu hồi còn phải đạt tiền điều kiện và đủ cửa sổ quan sát. Lượt có hiệu năng thấp không bị loại. Các bảng được tính lại ngoại tuyến từ nhật ký thô.
+
+\section{Kết quả}
+\label{sec:results}
+
+\subsection{Tính đúng của phân phối và quản lý (RQ1)}
+\label{sec:rq1}
+Bộ thử giao thức (27 ca) và bộ thử lỗi (7 ca) đều đạt. Bộ thử trạng thái chạy sáu hạt giống ngẫu nhiên, gồm 300 thao tác và 2.100 phép đối chiếu với mô hình tham chiếu; mô hình theo dõi chủ sở hữu, $v$, $g$, tập thành viên, hạn dùng, thu hồi và lịch sử yêu cầu. Các chuỗi đã thử không phát hiện sai khác ở thuộc tính nào trong Bảng~\ref{tab:invariants}.
+
+\textit{Phân phối quyền.} Các thao tác phân phối cho kết quả đúng như mô hình. Cấp giấy phép và kích hoạt cho trạng thái khớp mô hình, kích hoạt chỉ ghi thiết bị khi còn chỗ; chuyển chủ đưa $(v,g)$ lên $(6,2)$ trong chuỗi được đọc lại, làm mọi thiết bị của chủ cũ mất quyền; thu hồi đưa lên $(8,3)$. Mỗi lần cấp tốn 117.792 gas, kích hoạt 103.312 gas và chuyển chủ 36.081 gas. Bài chưa đo thời gian từ lúc giao dịch cấp hoặc chuyển chủ được xác nhận tới khi người nhận dùng được. Trường hợp này đối xứng với cửa sổ quyền cũ, vì nếu dịch vụ còn giữ bản chụp mang trạng thái trước chuyển chủ, yêu cầu của chủ mới có thể bị từ chối cho tới khi phiên bản mới được áp dụng.
+
+\begin{table}[!t]
+\caption{Tranh chỗ TC: mười yêu cầu, hai chỗ trống, 30 lần lặp mỗi biến thể}
+\label{tab:contention}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l Y c c@{}}
+\toprule
+ & Biến thể & Số thành công & Vượt hạn mức \\
+\midrule
+V1 & Hợp đồng đúng, tự tạo khối & 2 (30/30) & 0/30 \\
+V2 & Hợp đồng đúng, mười giao dịch chung một khối & 2 (30/30) & 0/30 \\
+V3 & Hợp đồng đột biến, kiểm tra ngoài chuỗi & 10 (30/30) & 30/30 \\
+V4 & PostgreSQL, \texttt{FOR UPDATE} trong một giao dịch & 2 (30/30) & 0/30 \\
+V5 & PostgreSQL, đếm không khóa rồi chèn & 10 (30/30) & 30/30 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textit{Tranh chỗ.} Bảng~\ref{tab:contention} cho kết quả TC. Ba biến thể đặt kiểm tra và ghi trong cùng một giao dịch (V1, V2, V4) cấp đúng hai chỗ ở cả 30 lần lặp. Hai biến thể kiểm tra rồi mới ghi (V3, V5) cấp cho cả mười yêu cầu, đưa số thiết bị lên 11 trên hạn mức 3, ở 30/30 lần. Kết quả hai trên mười có thể bị xem là hiển nhiên vì EVM thực thi giao dịch tuần tự \cite{wood2014ethereum}. V3 cho thấy tuần tự hóa không đủ. Biến thể này chạy trên cùng nút và cùng cách đưa giao dịch vào khối như V2, chỉ khác chỗ đặt phép kiểm tra, và vẫn vượt hạn mức. Trong tình huống tranh chỗ đã thử, bảo đảm của B1 do đó đến từ thiết kế hợp đồng, và bộ thử phân biệt được thiết kế đúng với thiết kế sai.
+
+Slither không báo phát hiện nào ở mức cao hoặc trung bình. Bốn phát hiện mức thấp đều thuộc loại \texttt{timestamp}, vì các hàm cấp, kích hoạt, gia hạn và chuyển chủ so sánh với thời gian khối. Nhóm đánh giá đây là hành vi theo thiết kế, vì hạn dùng được định nghĩa theo thời gian khối; ảnh hưởng của sai lệch thời gian khối lên các thao tác sát hạn phụ thuộc quy tắc của mạng triển khai. Phân tích tĩnh và kiểm thử theo mô hình không thay thế kiểm chứng hình thức \cite{tikhomirov2018smartcheck}.
+
+\subsection{Hiệu năng và đánh đổi (RQ2)}
+\label{sec:rq2}
+
+\begin{table*}[!t]
+\caption{Thí nghiệm HN. Trung vị theo 12 lượt mỗi hàng. RPC/gửi: số lần đọc RPC ghi nhận chia số thao tác đã gửi. Trúng/đo: số lần dùng lại bản chụp chia số thao tác có chỉ số. Tuổi P95: P95 của tuổi bản chụp khi cho phép. Hạn theo $C_{\mathrm{eff}}$: tỷ lệ token có $D$ bị chặn bởi $t_s+C_{\mathrm{eff}}$ thay vì $t_0+T$.}
+\label{tab:hn}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}cl rrrr rrr rr@{}}
+\toprule
+Tải & Cấu hình & Cho phép/s & P95 (ms) & RPC/gửi & Trúng/đo & Cho phép/lịch (\%) & Từ chối/gửi (\%) & Bỏ/lịch (\%) & Tuổi P95 (s) & Hạn theo $C_{\mathrm{eff}}$ (\%) \\
+\midrule
+50 & H1 (Hybrid, 1\,s) & 31,70 & 1344 & 1,535 & 0,616 & 63,8 & 34,8 & 2,2 & 0,98 & 91 \\
+50 & H5 (Hybrid, 5\,s) & 45,61 & 1165 & 0,399 & 0,900 & 91,7 & 7,9 & 0,6 & 4,76 & 15 \\
+50 & TT (trực tiếp) & 44,44 & 1546 & 7,989 & 0,000 & 89,3 & 0,3 & 10,3 & 0,38 & 0 \\
+\midrule
+100 & H1 (Hybrid, 1\,s) & 33,09 & 1606 & 2,565 & 0,359 & 33,6 & 32,2 & 50,3 & 0,99 & 84 \\
+100 & H5 (Hybrid, 5\,s) & 41,77 & 1642 & 0,602 & 0,850 & 42,1 & 17,0 & 49,3 & 4,74 & 14 \\
+100 & TT (trực tiếp) & 44,87 & 1614 & 7,977 & 0,000 & 47,2 & 0,6 & 52,6 & 0,41 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsubsection{Bản chụp dài và ngắn}
+\label{sec:results-tradeoff}
+Bảng~\ref{tab:hn} cho kết quả HN. H5 cho phép nhiều hơn H1 ở cả 12 khối của mỗi mức tải, với hiệu trung bình 12,92 thao tác/s ở tải 50 (KTC 95\%: 10,79--14,51) và 8,51 ở tải 100 (7,89--9,12). Tách theo thứ tự chạy, hiệu vẫn dương ở cả hai nhóm (12,47 và 13,38 ở tải 50; 9,09 và 7,93 ở tải 100), nên thứ tự không giải thích được kết quả.
+
+\textit{Cơ chế.} Mọi lần từ chối trong 72 lượt đều có lý do token hết hạn; không có lần nào do sai ràng buộc hay do quyền. Ở tải 50, phần được phép trên lịch tăng từ 63,8\% (H1) lên 91,7\% (H5); tính trên cùng mẫu số là lịch, phần từ chối giảm từ 34,1\% xuống 7,8\% và phần bỏ trước khi gửi từ 2,2\% xuống 0,6\% (Hình~\ref{fig:tradeoff}a). Điều kiện ``thời gian từ lúc ký tới bước kiểm tra, $\tcheck-t_0$, không nhỏ hơn $\ell$'' trùng với từ chối do hết hạn ở 99,6--100\% thao tác đã gửi có đủ hai mốc, trong mỗi cấu hình. Thời gian ký--kiểm tra cùng bậc ở ba cấu hình (trung vị 0,30--0,33\,s ở tải 50 và 0,37--0,49\,s ở tải 100); khác biệt nằm ở $\ell$. Với H1, hạn của 84--91\% token bị chặn bởi $t_s+\Ceff$ thay vì $t_0+T$, trung vị $\ell$ chỉ 0,52--0,58\,s so với 0,70--0,73\,s của H5 và TT, và 5,3--7,5\% token đã hết hạn ngay khi ký xong. Với H5, chỉ 14--15\% token bị chặn bởi $t_s+\Ceff$. Bản chụp dài giúp hạn token ít bị cắt ngắn bởi tuổi bản chụp, dù P95 độ trễ không giảm ở tải 100. Nếu xếp hạng theo số phản hồi thì sẽ bỏ qua cơ chế này, vì ở tải 100 H5 trả 50,39 phản hồi/s nhưng chỉ 41,77 thao tác được phép/s.
+
+\textit{Đánh đổi về độ mới dữ liệu.} P95 tuổi bản chụp khi cho phép là 0,98--0,99\,s với H1, 4,74--4,76\,s với H5 và 0,38--0,41\,s với TT ở hai mức tải (Hình~\ref{fig:tradeoff}b). So với H1, H5 có goodput cao hơn nhờ dùng bản chụp đã đọc từ tới gần 5\,s trước; theo (\ref{eq:window}), đây cũng là phần $\Ceff$ trong cận cửa sổ quyền cũ. Chỉ số này đo độ mới của dữ liệu được dùng; việc token cũ còn được chấp nhận sau thu hồi được đo riêng ở Mục~\ref{sec:rq3}.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figs/tradeoff.pdf}
+\caption{Đánh đổi trong HN. (a) Trung vị tỷ lệ trên lịch của ba trạng thái chính (lỗi chiếm dưới 0,1\% và không vẽ); mọi lần từ chối đều do token hết hạn. (b) Goodput của từng lượt theo P95 tuổi bản chụp khi cho phép.}
+\label{fig:tradeoff}
+\end{figure*}
+
+\begin{table}[!t]
+\caption{Kiểm tra nhất quán giữa goodput đo được và phân rã (\ref{eq:little}) trong HN, $N=64$. Trung vị theo 12 lượt}
+\label{tab:little}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}c l rrrrr@{}}
+\toprule
+Tải & Cấu hình & $\bar R$ (s) & $L=\lambda_{\text{gửi}}\bar R$ & $p$ & $G$ mô hình & $G$ đo \\
+\midrule
+50 & H1 & 0,898 & 43,7 & 0,348 & 32,6 & 31,7 \\
+50 & H5 & 0,772 & 38,1 & 0,079 & 46,1 & 45,6 \\
+50 & TT & 1,233 & 55,1 & 0,003 & 49,9 & 44,4 \\
+100 & H1 & 1,247 & 61,0 & 0,322 & 34,8 & 33,1 \\
+100 & H5 & 1,208 & 60,9 & 0,170 & 43,9 & 41,8 \\
+100 & TT & 1,348 & 61,0 & 0,006 & 47,2 & 44,9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Kiểm tra nhất quán khi bão hòa}
+Bảng~\ref{tab:little} đối chiếu số đo với phân rã (\ref{eq:little}). Vì $\bar R$ và $p$ lấy từ chính lượt chạy, bảng này chỉ là phép kiểm tra nhất quán; nguyên nhân của $p$ là quan hệ giữa thời gian ký--kiểm tra và $\ell$ ở trên. Ở tải 100, cả ba cấu hình có $L\approx61$, sát $N=64$, nên khoảng một nửa lịch bị bỏ trước khi gửi và goodput do năng lực $N/\bar R$ và phần không bị từ chối $1-p$ quyết định. TT có $\bar R$ lớn nhất nhưng $p$ gần 0; H5 có $\bar R$ nhỏ hơn một chút nhưng $p=0{,}17$; kết quả là TT có goodput cao hơn. Phân rã lệch dưới 6\% ở năm trong sáu hàng; hàng TT tải 50 lệch 12\% vì $L=55$ đã gần 64, nên các đợt chậm ngắn hạn làm bỏ 10,3\% lịch.
+
+\begin{table}[!t]
+\caption{Đối chứng PostgreSQL, đợt 2$\times$3. Trên: trung vị sáu lượt; $G$ goodput (thao tác/s), $\bar R$ (s), $p$ từ chối/gửi (\%). Dưới: hiệu goodput ghép cặp trong khối, trung bình [KTC 95\%] và số khối dương/âm; hiệu kép là (H5$-$H1)$-$(PG5$-$PG1)}
+\label{tab:central}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}l rrr rrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Tải 50} & \multicolumn{3}{c}{Tải 100} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Cấu hình & $G$ & $\bar R$ & $p$ & $G$ & $\bar R$ & $p$ \\
+\midrule
+TT (hợp đồng) & 44,77 & 1,23 & 0,0 & 44,94 & 1,36 & 0,1 \\
+H1 (hợp đồng, 1\,s) & 32,32 & 0,90 & 34,1 & 32,93 & 1,25 & 32,5 \\
+H5 (hợp đồng, 5\,s) & 47,00 & 0,59 & 5,6 & 41,45 & 1,21 & 17,7 \\
+PG (PostgreSQL) & 49,63 & 0,82 & 0,0 & 49,60 & 1,24 & 0,8 \\
+PG1 (PostgreSQL, 1\,s) & 39,42 & 0,52 & 20,9 & 33,49 & 1,20 & 34,2 \\
+PG5 (PostgreSQL, 5\,s) & 47,61 & 0,44 & 4,5 & 42,67 & 1,19 & 16,6 \\
+\bottomrule
+\end{tabular}
+
+\vspace{4pt}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}l c c c c@{}}
+\toprule
+Hiệu & Tải 50 & $+/-$ & Tải 100 & $+/-$ \\
+\midrule
+H5$-$H1 & $+17{,}53$ [14,41; 22,85] & 6/0 & $+8{,}78$ [7,70; 9,71] & 6/0 \\
+PG5$-$PG1 & $+8{,}93$ [4,73; 14,37] & 6/0 & $+9{,}01$ [8,23; 9,87] & 6/0 \\
+Hiệu kép & $+8{,}59$ [1,35; 16,00] & 5/1 & $-0{,}22$ [$-1{,}62$; 1,00] & 3/3 \\
+PG$-$TT & $+6{,}08$ [2,51; 10,00] & 5/1 & $+4{,}30$ [3,76; 4,80] & 6/0 \\
+PG5$-$H5 & $-0{,}74$ [$-4{,}23$; 1,34] & 5/1 & $+1{,}10$ [0,64; 1,57] & 6/0 \\
+H5$-$TT & $+4{,}19$ [2,22; 6,32] & 6/0 & $-3{,}30$ [$-3{,}76$; $-2{,}90$] & 0/6 \\
+PG5$-$PG & $-2{,}62$ [$-6{,}93$; 1,18] & 1/5 & $-6{,}51$ [$-7{,}12$; $-5{,}84$] & 0/6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Đối chứng với PostgreSQL}
+\label{sec:results-central}
+Bảng~\ref{tab:central} cho kết quả đợt ĐC thứ hai, có đủ ba mức bộ đệm ở cả hai nguồn quyền.
+
+\textit{Bản chụp 1 và 5\,s.} Kéo dài bản chụp từ 1 lên 5\,s tăng goodput ở mọi khối của cả hai nguồn. Ở tải 50 và 100, mức tăng trung bình là 17,53 (trung vị 14,69) và 8,78 thao tác/s với hợp đồng, 8,93 (trung vị 7,98) và 9,01 thao tác/s với PostgreSQL. Ở tải 50, vài lượt chậm bất thường ($\bar R$ 1,18--1,28\,s) làm hiệu dao động. Lượt H1 của khối 1 (14,51 thao tác/s, các khối khác 30,1--33,0) kéo trung bình H5$-$H1 lên, lượt PG5 của khối 2 (37,77) khiến trung bình PG5$-$H5 âm dù 5/6 khối dương. Ở cả sáu cấu hình, mọi lần từ chối đều do token hết hạn; PG1 bị từ chối 20,9--34,2\% số đã gửi, PG5 chỉ 4,5--16,6\%. Ở tải 100, hai mức tăng không phân biệt được (hiệu kép $-0{,}22$ [$-1{,}62$; 1,00]). Ở tải 50, mức tăng với hợp đồng lớn hơn (hiệu kép $+8{,}59$ [1,35; 16,00], trung vị $+7{,}15$, 5/6 khối dương), đi cùng việc PG1 phản hồi nhanh hơn H1 ($\bar R$ 0,52 so với 0,90\,s) và có ít token hết hạn hơn (20,9 so với 34,1\%); phép so này không cô lập riêng thời gian phản hồi. Hiện tượng token hết hạn do tuổi bản chụp và lợi ích của bản chụp dài cũng xuất hiện khi nguồn quyền là PostgreSQL.
+
+\textit{Nguồn quyền.} Khi không có bộ đệm, PG có goodput cao hơn TT 6,08 và 4,30 thao tác/s, vì TT gọi RPC khoảng tám lần mỗi thao tác. Khi có bộ đệm 5\,s, khác biệt giữa PG5 và H5 chỉ còn $-0{,}74$ (trung vị $+0{,}66$, KTC chứa 0) và $+1{,}10$ thao tác/s, tức bộ đệm che phần lớn chi phí đọc chuỗi.
+
+\textit{Có hay không bộ đệm.} Thứ hạng giữa có và không có bộ đệm đổi theo tải. Ở tải 50, H5 hơn TT 4,19 thao tác/s ở cả sáu khối còn PG5 và PG không phân biệt được; ở tải 100, H5 kém TT 3,30 và PG5 kém PG 6,51 ở mọi khối. Đợt ĐC đầu (2$\times$2) cho cùng kết quả ở tải 100 (H5$-$TT $-7{,}03$, PG5$-$PG $-9{,}79$, PG$-$TT $+3{,}04$), nhưng ở tải 50 lại cho H5$-$TT $-2{,}87$ [$-6{,}48$; 0,41], và trong phiên đó $\bar R$ của H5 là 1,18\,s thay vì 0,59\,s. Mục kế tiếp xét quan hệ giữa thứ hạng và thời gian phản hồi qua các thí nghiệm.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figs/crossexp.pdf}
+\caption{Đánh đổi qua HN, hai đợt ĐC, RPC và ĐN, $T=0{,}8$\,s, không gồm hai mức $N$ của đợt 2. (a) Mỗi điểm là một lượt: tỷ lệ từ chối (đều do token hết hạn) theo thời gian phản hồi trung bình $\bar R$ của lượt. (b) Mỗi điểm là một khối: hiệu goodput H5$-$TT theo $\bar R$ của lượt H5 trong khối đó; 121 khối.}
+\label{fig:cross}
+\end{figure*}
+
+\subsubsection{Thứ hạng theo thời gian phản hồi quan sát được}
+\label{sec:results-cross}
+Hình~\ref{fig:cross} gom 121 khối có cả H5 và TT với $T=0{,}8$\,s từ HN, hai đợt ĐC, RPC và ĐN; hai mức $N$ đo ở đợt 2 không được dùng (Mục~\ref{sec:threats}). Trong các lượt được vẽ, tỷ lệ từ chối của hai cấu hình có bộ đệm 5\,s không quá 10,4\% khi $\bar R<1$\,s và 11--31\% khi $\bar R$ khoảng 1,1--1,45\,s, còn của TT và PG không quá 7,1\% khi $\bar R<1{,}7$\,s. H5 hơn TT ở 41/42 khối có $\bar R_{\mathrm{H5}}<1$\,s và kém TT ở 69/73 khối có $1\le\bar R_{\mathrm{H5}}<2$\,s (Spearman $-0{,}88$ trên 115 khối có $\bar R_{\mathrm{H5}}<2$\,s; sáu khối còn lại là $N=128$, nơi goodput của cả hai đều rất thấp). Cơ chế phù hợp với (\ref{eq:life}). Khoảng 14\% token của H5 có $\ell$ bị chặn bởi $\Ceff-a$, và khi thao tác chậm đi các token này dễ hết hạn trước bước kiểm tra, còn hạn token của TT không bị chặn bởi tuổi bản chụp. Đây là quan hệ quan sát qua nhiều điều kiện, $\bar R$ không được điều khiển trực tiếp và gồm cả bốn trao đổi HTTP chứ không chỉ khoảng ký--kiểm tra, và ngưỡng khoảng 1\,s gắn với $T=0{,}8$\,s.
+
+\begin{table}[!t]
+\caption{ĐN: mỗi nhóm hàng là một thí nghiệm, các mức trong nhóm chạy xen kẽ trong cùng khối (riêng phân bố đều chạy một mình). Goodput trung vị sáu lượt (thao tác/s); hai cột cuối là hiệu ghép cặp trung bình; $\dagger$: KTC 95\% chứa 0}
+\label{tab:sens}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}l rrr r rr@{}}
+\toprule
+Thiết lập & H1 & H5 & TT & $\bar R_{\mathrm{H5}}$ (s) & H5$-$H1 & H5$-$TT \\
+\midrule
+Phân bố đều, tải 50 & 13,87 & 30,75 & 35,89 & 1,25 & $+19{,}10$ & $-3{,}37$ \\
+\midrule
+10 giấy phép, tải 50 & 31,94 & 46,97 & 44,69 & 0,61 & $+14{,}74$ & $+2{,}27$ \\
+100 giấy phép, tải 50 & 34,60 & 45,82 & 44,83 & 0,91 & $+11{,}24$ & $+0{,}89$ \\
+\midrule
+$T=0{,}8$\,s, tải 50 & 33,44 & 47,26 & 44,92 & 0,55 & $+13{,}45$ & $+2{,}10$ \\
+$T=3$\,s, tải 50 & 33,70 & 47,37 & 45,09 & 0,55 & $+13{,}65$ & $+2{,}20$ \\
+$T=0{,}8$\,s, tải 100 & 33,01 & 41,91 & 44,92 & 1,20 & $+8{,}45$ & $-2{,}60$ \\
+$T=3$\,s, tải 100 & 33,76 & 44,87 & 45,09 & 1,20 & $+11{,}45$ & $+0{,}07^{\dagger}$ \\
+\midrule
+$N=32$, tải 100 & 35,99 & 47,16 & 43,26 & 0,60 & $+11{,}02$ & $+3{,}95$ \\
+$N=64$, tải 100 & 33,09 & 42,00 & 44,95 & 1,20 & $+8{,}98$ & $-2{,}98$ \\
+$N=128$, tải 100 & 0,21 & 2,20 & 6,87 & 2,39 & $+1{,}84$ & $-4{,}92$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Độ nhạy theo tải, số giấy phép, giới hạn đồng thời và thời hạn token}
+\label{sec:results-load}
+Bảng~\ref{tab:sens} cho kết quả ĐN. H5 hơn H1 ở mọi khối của mọi thiết lập.
+
+\textit{Phân bố và số giấy phép.} Với phân bố đều (phép đo riêng, không có khối 80/20 cùng phiên), H5 hơn H1 19,10 thao tác/s, vì mỗi giấy phép được lên lịch trung bình 5 thao tác/s nên bản chụp 1\,s được dùng tới gần hết hạn ở mọi giấy phép, và 97\% token của H1 bị chặn bởi $t_s+\Ceff$. Với 100 giấy phép, lợi ích còn 11,24 thao tác/s, nhỏ hơn với 10 giấy phép trung bình 3,50 [2,71; 4,19] thao tác/s và nhỏ hơn ở cả sáu khối; khi đó $\bar R$ của H5 tăng từ 0,61 lên 0,91\,s, còn tỷ lệ từ chối của H1 giảm từ 34 xuống 28\%. Lợi ích của bản chụp dài do đó vẫn còn khi đổi phân bố và số giấy phép.
+
+\textit{Thời hạn token.} Khi $T$ tăng từ 0,8 lên 3\,s, hiệu goodput của H1 không phân biệt được với 0 ($+0{,}06$ [$-0{,}32$; 0,37] ở tải 50 và $+0{,}32$ [$-0{,}85$; 1,34] ở tải 100). Ở $T=0{,}8$\,s, 86--90\% token của H1 đã bị chặn bởi $t_s+\Ceff$, và ở $T=3$\,s là mọi token, vì $\Ceff=1$\,s. H5 tăng 3,32 [2,93; 3,68] thao tác/s ở tải 100, khi tỷ lệ từ chối giảm từ 17,2 xuống 10,8\%, còn ở tải 50 hiệu $+0{,}26$ [$-0{,}08$; 0,64] không phân biệt được với 0. Lợi ích H5$-$H1 giữ nguyên ở tải 50 (hiệu kép $+0{,}20$ [$-0{,}38$; 0,92]) và lớn hơn ở tải 100 ($+3{,}00$ [2,24; 3,92]). Với H1, giới hạn nằm ở tuổi bản chụp.
+
+\textit{Giới hạn đồng thời.} Ba mức $N$ chạy xen kẽ trong cùng khối trên máy đã dừng các ứng dụng khác. Với $N=128$, goodput của cả ba cấu hình giảm còn 0,21--6,87 thao tác/s; mức giảm so với $N=64$ trung bình từ 32,7 đến 39,9 thao tác/s tùy cấu hình và có ở cả sáu khối. Tốc độ gửi thực giữ khoảng 51 thao tác/s ở cả hai mức, nên $L=\lambda_{\text{gửi}}\bar R$ tăng lên khoảng 121 qua $\bar R$ (2,4--2,5\,s). Thời gian ký--kiểm tra tăng lên trung vị 0,85--0,98\,s, vượt $\ell$ của phần lớn token, và 86--97\% yêu cầu đã gửi bị từ chối vì token hết hạn; H1 còn có khoảng 2\% thao tác lỗi. Với $N=32$, $\bar R$ chỉ 0,60--0,71\,s; dù 50--57\% lịch bị bỏ trước khi gửi, goodput của H5 và H1 lại cao hơn mức $N=64$ (5,18 và 3,15 thao tác/s), trong khi TT thấp hơn 1,74. Như vậy $N$ hoạt động như một cơ chế kiểm soát nhận tải; $N=64$ được chọn để tải 50 chưa bỏ quá nhiều lịch, nhưng ở tải 100 một giới hạn nhỏ hơn có lợi cho Hybrid.
+
+\subsubsection{Độ trễ RPC}
+Mỗi thao tác TT gọi RPC khoảng tám lần, nên độ trễ 31 và 107\,ms mỗi lời gọi có thể làm mỗi thao tác dài thêm tới khoảng 0,25 và 0,85\,s. Thực tế $\bar R$ của TT chỉ tăng từ 1,455 lên 1,486 và 1,500\,s, và goodput của TT không giảm (39,17; 39,50; 38,82 thao tác/s). Hệ thống đang bão hòa ($L\approx57$--59, sát $N$), nên $\bar R\approx L/\lambda_{\text{gửi}}$; khi $\lambda_{\text{gửi}}$ bị giới hạn bởi năng lực xử lý của máy, thời gian chờ RPC có thể thay chỗ cho thời gian chờ trong hàng đợi thay vì cộng thêm, dù nhóm chưa đo riêng phần này. Ngược lại, P95 của H5 cao hơn TT khoảng 100\,ms ở cả sáu khối của hai mức trễ khác 0, phù hợp với việc các lần trượt bộ đệm mang độ trễ RPC vào đuôi phân bố. Hiệu goodput H5$-$TT thu hẹp từ $-3{,}01$ xuống $-0{,}74$ khi tăng độ trễ, nhưng ba khối lặp ở mức 0 cuối đợt cho $-1{,}20$, nên khác biệt giữa các mức chưa tách được khỏi trôi theo thời gian. Khi máy đã bão hòa, dữ liệu không ủng hộ kỳ vọng rằng TT nhạy với độ trễ RPC hơn Hybrid.
+
+\subsection{Hiệu lực thu hồi (RQ3)}
+\label{sec:rq3}
+\label{sec:results-revoke}
+
+\subsubsection{Token gần hết hạn}
+Trong TH1, 46/48 token cũ đã hết hạn tại $t_c$; hai token còn lại chỉ còn 34 và 80\,ms. Do đó, việc bộ dò không thấy token cũ được phép sau xác nhận không cho biết dịch vụ đã nhận ra thay đổi quyền lúc nào. Muốn đo hiệu lực thu hồi, token phải còn hạn tại $t_c$; TH2, TH3 và KHỐI được thiết kế theo yêu cầu này.
+
+\begin{table}[!t]
+\caption{Thu hồi khi token cũ còn hạn, nhóm dùng lại token cũ; trung vị (lớn nhất), giây tính từ $t_c$. Áp dụng: dịch vụ áp dụng phiên bản mới (nhật ký dịch vụ). Từ chối: phép dò đầu tiên bị từ chối hoàn tất (phía thiết bị). Cho phép: số lượt có phép dò bắt đầu sau $t_c$ vẫn được phép. Tỷ lệ: thời gian tới mốc Từ chối chia thời gian còn hạn của token tại $t_c$, lớn nhất theo lượt. Dò: P50 khoảng cách giữa hai phép dò liên tiếp (ms)}
+\label{tab:revoke}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}c c l c c c c r@{}}
+\toprule
+ & Tải & SK & Áp dụng & Từ chối & Cho phép & Tỷ lệ & Dò \\
+\midrule
+\multirow{4}{*}{\shortstack{TH2\\pha\\cố định}} & 50 & Nhận & 2,00 (2,17) & 2,34 (2,50) & 6/6 & 0,23 & 193 \\
+ & 50 & Bỏ & 8,19 (8,89) & 8,48 (9,40) & 6/6 & 0,85 & 198 \\
+ & 100 & Nhận & 2,15 (2,57) & 2,54 (3,14) & 6/6 & 0,31 & 703 \\
+ & 100 & Bỏ & 7,14 (7,49) & 7,50 (7,99) & 6/6 & 0,83 & 700 \\
+\midrule
+\multirow{4}{*}{\shortstack{TH3\\pha\\ngẫu\\nhiên}} & 50 & Nhận & 0,45 (1,50) & 0,75 (1,74) & 3/12 & 0,16 & 107 \\
+ & 50 & Bỏ & 5,33 (9,05) & 5,67 (9,33) & 11/12 & 0,83 & 107 \\
+ & 100 & Nhận & 0,82 (2,08) & 1,24 (2,85) & 4/12 & 0,36 & 696 \\
+ & 100 & Bỏ & 3,43 (8,06) & 3,73 (8,60) & 11/12 & 0,88 & 693 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Token còn hạn}
+Bảng~\ref{tab:revoke} tóm tắt TH2 và TH3. Mọi lượt đều đạt tiền điều kiện; token cũ còn ít nhất 9,41\,s tại $t_c$ trong TH2 và 6,47\,s trong TH3. Ở cả 72 lượt (24 lượt TH2 và 48 lượt TH3 có bộ dò), dịch vụ áp dụng phiên bản mới trước hạn token; mốc áp dụng muộn nhất ở 82\% thời gian còn hạn, mốc từ chối phía thiết bị muộn nhất ở 88\% (cột Tỷ lệ). Lần từ chối đầu mà bộ dò thấy có lý do token bị vô hiệu hóa (\texttt{TOKEN\_INVALIDATED}), đến sau mốc áp dụng trung vị 0,28--0,65\,s, và không lượt nào có yêu cầu được phép sau một lần đã bị từ chối.
+
+\textit{Phía dịch vụ.} Trong TH3, khi nhận sự kiện, dịch vụ áp dụng phiên bản mới sau trung vị 0,45 và 0,82\,s ở tải 50 và 100; khi bỏ sự kiện, sau 5,33 và 3,43\,s; lượt đọc định kỳ kế tiếp áp dụng trước ở 10/12 và 11/12 lượt, các lượt còn lại do đường yêu cầu đọc lại. Đường sự kiện áp dụng trước ở 9/12 và 8/12 lượt nhận sự kiện, các lượt còn lại do đường yêu cầu tự đọc lại trạng thái.
+
+\textit{Phía thiết bị.} Bộ dò quan sát lần từ chối đầu sau trung vị 0,75 và 1,24\,s khi nhận sự kiện. Token cũ được thấy còn được chấp nhận sau xác nhận ở 3/12 và 4/12 lượt; khi bỏ sự kiện, tỷ lệ này là 11/12 ở cả hai mức tải. Ở các lượt đó, lần cho phép cuối hoàn tất sau trung vị 0,67 và 1,02\,s khi nhận sự kiện, 6,07 và 3,80\,s khi bỏ sự kiện. Ở các lượt còn lại, phép dò đầu tiên sau $t_c$ đã bị từ chối, nên dữ liệu không xác định được thiết bị đã dùng tiếp được bao lâu. Ở tải 100, khoảng dò thực tế khoảng 0,7\,s dù lịch là 0,1\,s, phù hợp với việc mỗi nhóm chỉ có một yêu cầu đang xử lý và phải chờ phản hồi của API khi chịu tải. Mốc phía dịch vụ sát hơn với lúc dịch vụ ngừng cho phép token cũ. Mốc phía thiết bị là lúc một bộ dò tuần tự thấy bị từ chối. Mọi lần cho phép mà bộ dò thấy đều trước mốc này, nhưng yêu cầu khác đã qua bước kiểm tra trước mốc áp dụng vẫn có thể được ghi quyết định muộn hơn (Mục~\ref{sec:results-boundary}). Thời điểm phần mềm trên thiết bị thực sự ngừng dùng quyền chưa được đo.
+
+\textit{Vì sao đường sự kiện trong TH2 mất khoảng 2\,s.} Ở cả 24 lượt TH2, thu hồi được lên lịch ở giây thứ 10, trùng chu kỳ đọc 10\,s, nên $t_c$ rơi vào lúc một lượt đọc định kỳ đang đi tuần tự qua mười giấy phép. Bộ đồng bộ xử lý sự kiện và lượt đọc trong cùng một vòng lặp tuần tự, nên sự kiện chỉ được lấy sau khi lượt đọc kết thúc, trung vị 1,99\,s sau $t_c$; lượt đọc đó đã đọc giấy phép trước $t_c$ nên không áp dụng thay đổi. Dịch vụ áp dụng phiên bản mới sau trung vị 2,00 và 2,15\,s. Phần lớn cửa sổ khi nhận sự kiện do đó đến từ cách tổ chức bộ đồng bộ của dịch vụ (Hình~\ref{fig:timeline}). Với pha ngẫu nhiên trong TH3, $t_c$ chỉ rơi vào lúc lượt đọc đang chạy ở 4/12 và 5/12 lượt nhận sự kiện, và lượt đọc cũng ngắn hơn (khoảng 0,15--0,51\,s); nhóm chưa xác định vì sao lượt đọc ngắn hơn.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figs/poll_phase.pdf}
+\caption{PH: lần cho phép cuối sau $t_c$ khi bỏ sự kiện, theo pha $\varphi$ của thu hồi trong chu kỳ đọc $P=10$\,s. Mỗi điểm là một lần thu hồi (năm lần mỗi pha) của nhóm dùng lại token cũ hoặc nhóm xin token mới. Đường đứt: $P-\varphi$.}
+\label{fig:phase}
+\end{figure}
+
+\subsubsection{Ảnh hưởng của pha}
+Khi bỏ sự kiện, lần cho phép cuối của token cũ trong PH có trung vị 9,40; 7,91; 5,97 và 2,90\,s tại $\varphi=0{,}5$; 2; 4 và 7\,s, bám sát đường $P-\varphi$ (Hình~\ref{fig:phase}). Tại $\varphi=10$\,s, lượt đọc trùng thời điểm thu hồi nên không thấy thay đổi, nhưng cửa sổ chỉ còn trung vị 1,76\,s, vì bản chụp cũ đã gần hết tuổi tối đa $\Ceff=12$\,s tại $t_c$, nên đường yêu cầu đọc lại trạng thái trước lượt đọc định kỳ kế tiếp. Trường hợp này minh họa cơ chế đứng sau vế $\Delta+\Ceff$ của (\ref{eq:window}).
+
+\begin{table}[!t]
+\caption{KHỐI: Hybrid, $C=F=T=30$\,s, tải 50, sáu lần mỗi tổ hợp; trung vị (lớn nhất), giây. Áp dụng, từ chối và cho phép định nghĩa như Bảng~\ref{tab:revoke}; $t_c$ là lúc máy khách nhận biên nhận, nên ba lượt có $t_c\to$ áp dụng âm ($-3{,}33$ đến $-2{,}57$\,s)}
+\label{tab:block}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}c l c c c c c@{}}
+\toprule
+Khối & SK & \shortstack{Gửi\\$\to t_c$} & \shortstack{$t_c\to$\\áp dụng} & \shortstack{$t_c\to$\\từ chối} & \shortstack{Gửi$\to$\\áp dụng} & \shortstack{Cho\\phép} \\
+\midrule
+2\,s & Nhận & 1,47 (5,91) & 0,46 (2,10) & 1,06 (3,32) & 2,85 (6,36) & 1/6 \\
+2\,s & Bỏ & 5,15 (6,11) & 1,43 (2,49) & 1,95 (2,91) & 4,71 (8,01) & 4/6 \\
+12\,s & Nhận & 5,48 (14,85) & 1,23 (5,65) & 1,86 (5,92) & 8,22 (18,62) & 4/6 \\
+12\,s & Bỏ & 9,66 (13,73) & 7,05 (9,38) & 7,38 (9,84) & 16,98 (20,38) & 6/6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Khối tạo theo chu kỳ}
+\label{sec:results-block}
+Bảng~\ref{tab:block} cho kết quả KHỐI theo cùng quy ước mốc như TH3. Ở cả 24 lượt, lần từ chối đầu của token cũ có lý do \texttt{TOKEN\_INVALIDATED}. Thời gian tạo khối chủ yếu làm tăng phần trước $t_c$. Thời gian từ lúc gửi tới lúc máy khách nhận biên nhận tăng từ trung vị 0,78\,s khi tự tạo khối (TH2) lên 1,5--5,1\,s với khối 2\,s và 5,5--9,7\,s với khối 12\,s. Phần này gồm cả độ trễ hỏi biên nhận, vì khi giao dịch chưa có trong khối, thư viện viem phía máy khách hỏi lại theo chu kỳ mặc định 4\,s, nên $t_c$ có thể muộn hơn lúc tạo khối tới khoảng 4\,s. Điều này phù hợp với hai cụm của thời gian gửi tới $t_c$ ở khối 2\,s (khoảng 1--1,6\,s và 4,8--6,1\,s) và với ba lượt có mốc áp dụng trước $t_c$. Sau $t_c$, khi nhận sự kiện, dịch vụ áp dụng phiên bản mới sau trung vị 0,46 và 1,23\,s, cùng bậc với TH3. Đo từ lúc nhà phát hành gửi giao dịch (không phụ thuộc $t_c$), khi khối được tạo mỗi 12\,s và sự kiện bị bỏ, dịch vụ áp dụng thu hồi sau trung vị 16,98\,s, lớn nhất 20,38\,s. Mỗi tổ hợp chỉ có sáu lần.
+
+\subsubsection{Ranh giới thời gian của quyết định}
+\label{sec:results-boundary}
+Cả 36 trường hợp của RB khớp ngữ nghĩa tại bước kiểm tra: ở $D-1$\,ms yêu cầu đủ điều kiện thời gian, ở $D$ và $D+1$\,ms bị từ chối. Trong nhật ký TH1 và HN, không có yêu cầu nào qua bước kiểm tra tại hoặc sau $D$, nhưng 37.523 trong 433.042 quyết định cho phép (8,66\%) được ghi khi đã tới hoặc qua hạn, muộn trung vị 49\,ms, P95 249\,ms, lớn nhất 876\,ms. Phần lớn (30.650 trường hợp) thuộc TT. Ở TT, dịch vụ so $D$ trước rồi mới đọc lại nguồn, nên $\tdec-\tcheck$ có trung vị khoảng 0,28\,s và lớn nhất 1,0\,s; quyết định vẫn dựa trên trạng thái vừa đọc từ chuỗi. Ở các cấu hình Hybrid của HN, $\tdec-\tcheck$ có trung vị 13--19\,ms, P95 không quá 31\,ms và lớn nhất 205\,ms; 0,6--4,4\% quyết định được ghi sau $D$, muộn không quá 56\,ms. Thiết bị chỉ dùng được quyền sau khi nhận phản hồi, tức sau $\tdec$, nên (\ref{eq:window}) chỉ chặn $W_{\mathrm{check}}$, còn $W_{\mathrm{dec}}$ cần thêm $B$. Các giá trị trên mô tả phân bố của $\tdec-\tcheck$ trên máy thử nghiệm (lớn nhất 0,996\,s trên mọi quyết định), chứ không phải một cận vận hành $B$.
+
+\section{Thảo luận}
+\label{sec:discussion}
+
+\begin{table*}[!t]
+\caption{Lợi ích và chi phí của hai nguồn quyền trong EmuKey. Số goodput lấy từ đợt ĐC thứ hai (2$\times$3), trung vị sáu lượt}
+\label{tab:why}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}L{6.0cm}L{4.5cm}Y@{}}
+\toprule
+Tiêu chí & PostgreSQL tập trung (phương án của nhóm) & Hợp đồng thông minh \\
+\midrule
+Bên phải tin để giữ hạn mức và lịch sử & Nhà vận hành cơ sở dữ liệu & Mã hợp đồng, chữ ký từng giao dịch và nút mà bên kiểm tra dùng để đọc \\
+Bên phải tin cho quyết định truy cập & Dịch vụ xác minh & Dịch vụ xác minh (ngoài chuỗi) \\
+Kiểm toán lịch sử & Nhật ký do nhà vận hành giữ & Giao dịch và sự kiện có thứ tự; bên truy cập được lịch sử chuẩn của chuỗi kiểm tra được \\
+Chuyển chủ & Nhà vận hành ghi thay chủ sở hữu & Chủ sở hữu tự ký giao dịch \\
+Độ trễ ghi, trung vị theo thao tác, không tải nền & 5,96--13,52 ms (BEGIN tới COMMIT) & 10,39--12,70 ms (gửi tới biên nhận, tự tạo khối) \\
+Gửi tới khi máy khách nhận biên nhận, khối tạo theo chu kỳ (KHỐI) & Không có & Trung vị 1,5--5,1\,s (khối 2\,s); 5,5--9,7\,s (khối 12\,s); gồm độ trễ hỏi biên nhận tới 4\,s \\
+Chi phí mỗi lần ghi & Không có phí giao dịch & 33.375--117.792 gas tùy thao tác \\
+Lần gọi RPC trên mỗi thao tác đã gửi & 0 & 8,0 (đọc trực tiếp); 1,5--2,6 (Hybrid 1\,s); 0,3--0,6 (Hybrid 5\,s) \\
+Goodput (thao tác/s), tải 50 / 100, không bộ đệm; bộ đệm 5\,s (Bảng~\ref{tab:central}) & PG 49,63 / 49,60; PG5 47,61 / 42,67 & TT 44,77 / 44,94; H5 47,00 / 41,45 \\
+Mốc thu hồi có hiệu lực tại nguồn & Khi giao dịch CSDL được ghi & Khi giao dịch được xác nhận ($t_c$) \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Lợi ích và chi phí so với PostgreSQL}
+\label{sec:costbenefit}
+Bảng~\ref{tab:why} đặt hai phương án cạnh nhau bằng số liệu của EmuKey. Với hợp đồng, mỗi thao tác ghi tốn từ 33.375 gas (hủy kích hoạt) tới 117.792 gas (cấp giấy phép); phí thực tế bằng gas nhân giá gas của mạng triển khai. Khi nút tự tạo khối, độ trễ ghi của hai phương án cùng bậc mười mili giây; khoảng cách thật nằm ở thời gian chờ khối, tới vài giây khi khối được tạo mỗi 2 hoặc 12\,s. Ở đường đọc, đọc hợp đồng chậm hơn đọc PostgreSQL một lượng đo được khi không có bộ đệm, còn với bộ đệm 5\,s hai nguồn gần như ngang nhau. Hai độ trễ ghi có điểm bắt đầu và kết thúc khác nhau nên chỉ so được về bậc. Trong các phép đo của bài, blockchain có chi phí ở cả đường ghi lẫn đường đọc và không có lợi thế hiệu năng nào. Blockchain đáng dùng khi lợi ích của lớp ghi nhận quyền dùng chung (Mục~\ref{sec:why}) lớn hơn chi phí gas, thời gian chờ xác nhận và độ phức tạp của đường đồng bộ.
+
+\subsection{Kết quả nào là hiển nhiên}
+Một số kết quả đúng như thiết kế dự đoán: kiểm tra và ghi trong cùng giao dịch giữ được hạn mức, điều kiện hết hạn trùng với mã từ chối, token còn hạn vẫn được chấp nhận khi dịch vụ chưa biết thay đổi, và bộ đệm dài hơn giảm số lần đọc chuỗi. Phép đo bổ sung phần thiết kế không cho biết trước, gồm độ lớn và điều kiện của các hiệu ứng. Bản chụp ngắn cắt ngắn hạn token đủ để mất khoảng 8,5--17,5 thao tác/s ở cả hai nguồn quyền. Trong các khối đo, bộ đệm thường chỉ thắng đọc trực tiếp khi thời gian phản hồi nhỏ so với $T$, và tăng $T$ không giúp bản chụp ngắn. Nới giới hạn đồng thời làm goodput giảm mạnh, trong khi thu hẹp nó lại có lợi cho Hybrid. Độ trễ RPC tới 100\,ms không làm giảm goodput khi máy đã bão hòa, và đường sự kiện có thể bị chặn bởi lượt đọc định kỳ tuần tự.
+
+\subsection{Hàm ý thiết kế}
+Thứ nhất, đặt phép kiểm tra hạn mức trong cùng giao dịch với phép ghi, dù nguồn quyền là hợp đồng hay cơ sở dữ liệu. Thứ hai, chọn $\Ceff$ đủ lớn so với thời gian ký--kiểm tra dưới tải, hoặc làm mới bản chụp trước khi ký khi thời gian còn lại của nó quá ngắn, để tránh token sinh ra đã hết hạn. Điều kiện $D\le t_s+\Ceff$ là cơ sở của cận (\ref{eq:window}); tách hạn token khỏi hạn bản chụp là một thiết kế khác, cần đặc tả cách bước xác minh đọc và so phiên bản rồi suy cận riêng; nhóm chưa xây dựng biến thể này. Thứ ba, tách đường sự kiện khỏi lượt đọc định kỳ và đọc định kỳ theo lô để rút ngắn $\Dinv$. Thứ tư, dùng giới hạn đồng thời như một cơ chế kiểm soát nhận tải, và theo dõi phân bố thời gian ký--kiểm tra so với $\ell$, tỷ lệ từ chối, tỷ lệ bỏ và goodput thay vì chỉ độ trễ. Thứ năm, chọn đọc trực tiếp khi cần dữ liệu quyền mới hoặc hệ thống thường chạy gần bão hòa; chọn Hybrid khi thời gian phản hồi nhỏ so với $T$ hoặc đọc chuỗi đắt, và chấp nhận cửa sổ quyền cũ được chặn bởi (\ref{eq:window}).
+
+\subsection{Khả năng khái quát sang mạng thật}
+Mọi thành phần chạy trên một máy với một nút Hardhat, nên các con số tuyệt đối không chuyển được sang mạng thật. Theo KHỐI, thời gian tạo khối cộng vào phần trước $t_c$, còn thời gian từ $t_c$ tới khi dịch vụ áp dụng thu hồi vẫn do đường vô hiệu hóa quyết định; với $k$ xác nhận, phần trước $t_c$ dự kiến tăng thêm khoảng $(k-1)b$ với $b$ là khoảng tạo khối. Trong RPC, độ trễ tới 100\,ms bị che khi hệ thống bão hòa trên một máy; khi dịch vụ chưa bão hòa và nút RPC ở máy khác, độ trễ này sẽ cộng vào thời gian phản hồi của TT. Vì các lần đọc của TT nằm trước mốc ký hoặc sau phép so hạn, nó không trực tiếp làm token hết hạn, nhưng làm tăng số thao tác đang xử lý và có thể đẩy dịch vụ tới bão hòa sớm hơn; đây là giả thuyết chưa được đo. Đồng thuận nhiều nút, tái tổ chức chuỗi, phí gas biến động, nhiều dịch vụ xác minh cùng đọc một chuỗi, và thời gian người nhận dùng được quyền sau khi cấp hoặc chuyển chủ chưa được đo.
+
+\subsection{Các mối đe dọa đến tính hợp lệ}
+\label{sec:threats}
+\textit{Nội tại.} API, bộ sinh tải, cơ sở dữ liệu và Hardhat dùng chung một máy. Cân bằng thứ tự giảm sai lệch do lịch chạy nhưng không loại được thay đổi nền theo thời gian, vì nền hiệu năng khác nhau giữa các đợt, và các mức trễ trong RPC chạy lần lượt, không xen kẽ. Ở đợt 2, phép đo $N=32$ và $N=128$ trùng thời gian máy chạy tác vụ khác; đợt 3 đo lại ba mức $N$ xen kẽ trên máy đã dừng các ứng dụng không liên quan, và bài chỉ dùng số đo của đợt 3 cho $N$. Lần chạy đầu của đợt 3 bị tải ngoài nặng nên được dừng sau sáu lượt; dữ liệu được giữ nhưng không dùng, và toàn bộ đợt 3 được chạy lại từ đầu. Phân bố đều chỉ được đo ở đợt 2, không có khối đối chứng 80/20 cùng phiên. HN thay đổi đồng thời $C$ và $F$.
+
+\textit{Cấu trúc.} Một thao tác gồm bốn trao đổi HTTP, nên goodput đo quy trình xin token rồi xác minh, không phải thông lượng của riêng bộ xác minh. Mốc phía thiết bị có độ phân giải bằng khoảng dò; mốc phía dịch vụ lấy từ nhật ký của chính dịch vụ. Trong KHỐI, mốc gửi tới $t_c$ gồm cả thời gian của API và độ trễ hỏi biên nhận; dấu thời gian khối lệch 4,5--5,2\,ks so với đồng hồ máy nên mọi độ trễ chỉ dùng đồng hồ máy. Bộ trung gian RPC chỉ chèn độ trễ cố định.
+
+\textit{Kết luận thống kê.} HN có 12 khối mỗi mức tải, ĐC có 8 và 6, ĐN và RPC có 6; TH2 và KHỐI có 6 lần thu hồi mỗi tổ hợp, TH3 có 12. Bootstrap theo khối, không lấy từng yêu cầu làm lần lặp. TC chưa xét nhiều chủ thể gửi qua nhiều nút. Đánh giá các cảnh báo của Slither là nhận định của nhóm.
+
+\textit{Tái lập.} Mỗi đợt ghi lại phiên bản mã nguồn, bản vá và dấu băm nguồn; bộ biên dịch được cố định phiên bản đã tái tạo đúng mã byte (bytecode). Một lỗi của kịch bản phân tích TH3 làm trống cột chế độ dò; lỗi được sửa và bảng được tính lại từ nhật ký thô, bản gốc được giữ. Mọi số trong bài được nhóm tính lại độc lập từ nhật ký thô.
+
+\section{Kết luận}
+\label{sec:conclusion}
+Trên EmuKey, bảo đảm hạn mức thiết bị đến từ việc đặt kiểm tra và ghi trong cùng một giao dịch; biến thể kiểm tra rồi mới ghi thì vượt hạn mức trên cả hợp đồng lẫn PostgreSQL. Khi dịch vụ xác minh dùng bộ đệm, bản chụp ngắn cắt ngắn hạn token và làm yêu cầu hợp lệ bị từ chối ở cả hai nguồn quyền; thứ hạng so với đọc trực tiếp cũng đổi theo thời gian phản hồi, do đó thời hạn bản chụp nên được chọn dựa trên goodput và thời gian ký--kiểm tra đo dưới tải. Sau khi thu hồi được xác nhận, token cũ còn hạn vẫn có thể được chấp nhận cho tới khi dịch vụ áp dụng phiên bản mới, và độ trễ này phụ thuộc đường vô hiệu hóa của dịch vụ, chẳng hạn cách tổ chức bộ đồng bộ. Các công trình giấy phép dựa trên blockchain đã đối chiếu chủ yếu mô tả cách ghi nhận quyền; bài bổ sung một quy trình đo có đối chứng cho khoảng giữa chuỗi và dịch vụ. Các kết quả có được trên một nút Hardhat cục bộ; hướng tiếp theo gồm đo trên mạng nhiều nút, đo thời gian người nhận dùng được quyền sau khi cấp hoặc chuyển chủ, và tách đường sự kiện khỏi lượt đọc định kỳ rồi đo lại cửa sổ quyền cũ.
+
+\section*{Dữ liệu và mã nguồn}
+Mã nguồn EmuKey được công bố tại\newline\url{https://github.com/crchinhle/BlockchainDemo}.\newline Nhật ký thô, bảng theo lượt và kịch bản tái tạo của cả ba đợt đo có thể yêu cầu qua email tác giả liên hệ.
+
+\begin{thebibliography}{00}
+\bibitem{litchfield2018resolv} A. Litchfield and J. Herbert, ``ReSOLV: Applying cryptocurrency blockchain methods to enable global cross-platform software license validation,'' \textit{Cryptography}, vol. 2, no. 2, Art. no. 10, 2018, doi: 10.3390/cryptography2020010.
+\bibitem{chiu2021actanyware} W.-Y. Chiu, L. Zhou, W. Meng, Z. Liu, and C. Ge, ``ActAnyware -- Blockchain-based software licensing scheme,'' in \textit{Blockchain and Trustworthy Systems (BlockSys 2021)}, CCIS, vol. 1490. Singapore: Springer, 2021, pp. 559--573, doi: 10.1007/978-981-16-7993-3\_43.
+\bibitem{madine2023nft} M. Madine, K. Salah, R. Jayaraman, and J. Zemerly, ``NFTs for open-source and commercial software licensing and royalties,'' \textit{IEEE Access}, vol. 11, pp. 8734--8746, 2023, doi: 10.1109/ACCESS.2023.3239403.
+\bibitem{magnanini2019efficient} F. Magnanini, L. Ferretti, and M. Colajanni, ``Efficient license management based on smart contracts between software vendors and service providers,'' in \textit{Proc. IEEE 18th Int. Symp. Netw. Comput. Appl. (NCA)}, Cambridge, MA, USA, 2019, pp. 1--6, doi: 10.1109/NCA.2019.8935038.
+\bibitem{stepanova2019model} V. Stepanova and I. Erins, ``Blockchain-based model for software licensing,'' in \textit{Proc. 4th Int. Conf. Syst. Reliab. Saf. (ICSRS)}, 2019, pp. 30--34, doi: 10.1109/ICSRS48664.2019.8987715.
+\bibitem{liubinskyi2022clicense} B. B. Liubinskyi, M. S. Demediuk, and P. I. Topylko, ``Architecture of the license software manager using blockchain technology,'' \textit{Math. Model. Comput.}, vol. 9, no. 2, pp. 326--332, 2022, doi: 10.23939/mmc2022.02.326.
+\bibitem{dealwis2023subscription} H. De Alwis, A. Wijayasiri, S. De Silva, and K. De Silva, ``Blockchain-based software subscription and licenses management system,'' in \textit{Proc. 8th Int. Conf. Inf. Technol. Res. (ICITR)}, 2023, pp. 1--6, doi: 10.1109/ICITR61062.2023.10382813.
+\bibitem{shamalka2024piracy} M. D. M. Shamalka, K. Banujan, and B. T. G. S. Kumara, ``Blockchain and smart contract based approach to mitigate software piracy,'' in \textit{Proc. 4th Int. Conf. Adv. Res. Comput. (ICARC)}, 2024, pp. 247--252, doi: 10.1109/ICARC61713.2024.10499782.
+\bibitem{chen2023saasc} E. Chen, S. Wang, Y. Fan, Y. Zhu, and S. S. Yau, ``SaaSC: Toward pay-as-you-go mode for software service transactions based on blockchain's smart legal contracts,'' \textit{IEEE Trans. Serv. Comput.}, vol. 16, no. 5, pp. 3665--3681, 2023, doi: 10.1109/TSC.2023.3267489.
+\bibitem{iacovou2025fosschain} K. Iacovou, G. Kapitsaki, and E. Vanezi, ``FOSS-Chain: Using blockchain for open source software license compliance,'' in \textit{Product-Focused Software Process Improvement (PROFES 2025)}, LNCS, vol. 16361. Cham, Switzerland: Springer, 2026, pp. 86--101, doi: 10.1007/978-3-032-12089-2\_6.
+\bibitem{yuan2022sublicensing} M. Yuan, Y. Mu, F. Rezaeibagha, L. Xu, and X. Huang, ``Controllable software licensing system for sub-licensing,'' \textit{J. Inf. Secur. Appl.}, vol. 64, Art. no. 103061, 2022, doi: 10.1016/j.jisa.2021.103061.
+\bibitem{ma2018drmchain} Z. Ma, M. Jiang, H. Gao, and Z. Wang, ``Blockchain for digital rights management,'' \textit{Future Gener. Comput. Syst.}, vol. 89, pp. 746--764, 2018, doi: 10.1016/j.future.2018.07.029.
+\bibitem{garba2021drm} A. Garba, A. D. Dwivedi, M. Kamal, G. Srivastava, M. Tariq, M. A. Hasan, and Z. Chen, ``A digital rights management system based on a scalable blockchain,'' \textit{Peer-to-Peer Netw. Appl.}, vol. 14, no. 5, pp. 2665--2680, 2021, doi: 10.1007/s12083-020-01023-z.
+\bibitem{ferro2023digital} E. Ferro, M. Saltarella, D. Rotondi, M. Giovanelli, G. Corrias, R. Moncada, A. Cavallaro, and A. Favenza, ``Digital assets rights management through smart legal contracts and smart contracts,'' \textit{Blockchain Res. Appl.}, vol. 4, no. 3, Art. no. 100142, 2023, doi: 10.1016/j.bcra.2023.100142.
+\bibitem{maesa2025privacy} D. Di Francesco Maesa, M. Loporchio, and F. Tietze, ``Privacy-preserving and automated intellectual property license agreements over heterogeneous blockchain networks,'' \textit{Blockchain Res. Appl.}, vol. 6, no. 3, Art. no. 100288, 2025, doi: 10.1016/j.bcra.2025.100288.
+\bibitem{ouaddah2016fairaccess} A. Ouaddah, A. Abou Elkalam, and A. Ait Ouahman, ``FairAccess: A new blockchain-based access control framework for the Internet of Things,'' \textit{Secur. Commun. Netw.}, vol. 9, no. 18, pp. 5943--5964, 2016, doi: 10.1002/sec.1748.
+\bibitem{zhang2019smart} Y. Zhang, S. Kasahara, Y. Shen, X. Jiang, and J. Wan, ``Smart contract-based access control for the Internet of Things,'' \textit{IEEE Internet Things J.}, vol. 6, no. 2, pp. 1594--1605, 2019, doi: 10.1109/JIOT.2018.2847705.
+\bibitem{hu2023naccesses} T. Hu, S. Yang, Y. Wang, G. Li, Y. Wang, G. Wang, and M. Yin, ``N-Accesses: A blockchain-based access control framework for secure IoT data management,'' \textit{Sensors}, vol. 23, no. 20, Art. no. 8535, 2023, doi: 10.3390/s23208535.
+\bibitem{ullah2026dgac} Z. Ullah, I. Ali Shah, F. Ullah Khan, F. Nadeem, M. Ali Khan, and M. I. Mohmand, ``Towards decentralized IoT access control scheme with gateway-level cache and blockchain-based trust infrastructure,'' \textit{Sci. Rep.}, vol. 16, Art. no. 37455, 2026, doi: 10.1038/s41598-026-65850-5.
+\bibitem{gray1989leases} C. G. Gray and D. R. Cheriton, ``Leases: An efficient fault-tolerant mechanism for distributed file cache consistency,'' in \textit{Proc. 12th ACM Symp. Oper. Syst. Princ. (SOSP)}, 1989, pp. 202--210, doi: 10.1145/74850.74870.
+\bibitem{rfc7519} M. Jones, J. Bradley, and N. Sakimura, ``JSON Web Token (JWT),'' IETF, RFC 7519, May 2015, doi: 10.17487/RFC7519.
+\bibitem{rfc7009} T. Lodderstedt, S. Dronia, and M. Scurtescu, ``OAuth 2.0 token revocation,'' IETF, RFC 7009, Aug. 2013, doi: 10.17487/RFC7009.
+\bibitem{liu2015revocation} Y. Liu, W. Tome, L. Zhang, D. Choffnes, D. Levin, B. Maggs, A. Mislove, A. Schulman, and C. Wilson, ``An end-to-end measurement of certificate revocation in the web's PKI,'' in \textit{Proc. ACM Internet Meas. Conf. (IMC)}, Tokyo, Japan, 2015, pp. 183--196, doi: 10.1145/2815675.2815685.
+\bibitem{dinh2017blockbench} T. T. A. Dinh, J. Wang, G. Chen, R. Liu, B. C. Ooi, and K.-L. Tan, ``BLOCKBENCH: A framework for analyzing private blockchains,'' in \textit{Proc. ACM Int. Conf. Manage. Data (SIGMOD)}, 2017, pp. 1085--1100, doi: 10.1145/3035918.3064033.
+\bibitem{cooper2010ycsb} B. F. Cooper, A. Silberstein, E. Tam, R. Ramakrishnan, and R. Sears, ``Benchmarking cloud serving systems with YCSB,'' in \textit{Proc. 1st ACM Symp. Cloud Comput. (SoCC)}, 2010, pp. 143--154, doi: 10.1145/1807128.1807152.
+\bibitem{wood2014ethereum} G. Wood, ``Ethereum: A secure decentralised generalised transaction ledger,'' \textit{Ethereum Project Yellow Paper}, 2014.
+\bibitem{little1961proof} J. D. C. Little, ``A proof for the queuing formula: $L=\lambda W$,'' \textit{Oper. Res.}, vol. 9, no. 3, pp. 383--387, 1961, doi: 10.1287/opre.9.3.383.
+\bibitem{feist2019slither} J. Feist, G. Grieco, and A. Groce, ``Slither: A static analysis framework for smart contracts,'' in \textit{Proc. 2nd IEEE/ACM Int. Workshop Emerg. Trends Softw. Eng. Blockchain (WETSEB)}, Montreal, QC, Canada, 2019, pp. 8--15, doi: 10.1109/WETSEB.2019.00008.
+\bibitem{efron1993bootstrap} B. Efron and R. J. Tibshirani, \textit{An Introduction to the Bootstrap}. New York, NY, USA: Chapman \& Hall, 1993, doi: 10.1201/9780429246593.
+\bibitem{tikhomirov2018smartcheck} S. Tikhomirov, E. Voskresenskaya, I. Ivanitskiy, R. Takhaviev, E. Marchenko, and Y. Alexandrov, ``SmartCheck: Static analysis of Ethereum smart contracts,'' in \textit{Proc. 1st Int. Workshop Emerg. Trends Softw. Eng. Blockchain (WETSEB)}, 2018, pp. 9--16, doi: 10.1145/3194113.3194115.
+\end{thebibliography}
+
+\end{document}
